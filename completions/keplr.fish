@@ -1,0 +1,30 @@
+function __fish_keplr_manifest_path
+    if set -q XDG_CONFIG_HOME
+        echo "$XDG_CONFIG_HOME/keplr/manifest.db"
+    else
+        echo "$HOME/.config/keplr/manifest.db"
+    end
+end
+
+function __fish_keplr_recover_ids
+    if not command -sq sqlite3
+        return
+    end
+
+    set -l manifest (__fish_keplr_manifest_path)
+    if test -f "$manifest"
+        sqlite3 -separator \t "$manifest" "SELECT id, original_name FROM files WHERE status = 'active' ORDER BY created_at DESC;"
+    end
+end
+
+complete -c keplr -n "not __fish_seen_subcommand_from init shard recover list status" -a init -d "First-time setup"
+complete -c keplr -n "not __fish_seen_subcommand_from init shard recover list status" -a shard -d "Encrypt and distribute a file"
+complete -c keplr -n "not __fish_seen_subcommand_from init shard recover list status" -a recover -d "Reconstruct a file from its file ID"
+complete -c keplr -n "not __fish_seen_subcommand_from init shard recover list status" -a list -d "Show backups"
+complete -c keplr -n "not __fish_seen_subcommand_from init shard recover list status" -a status -d "Provider health"
+
+complete -c keplr -n "__fish_seen_subcommand_from shard" -s t -l threshold -r -d "Sharding threshold"
+complete -c keplr -n "__fish_seen_subcommand_from shard" -s n -l total-shards -r -d "Total shard count"
+complete -c keplr -n "__fish_seen_subcommand_from recover" -s o -l output -r -F -d "Recovered output path"
+
+complete -c keplr -n "__fish_seen_subcommand_from recover" -a "(__fish_keplr_recover_ids)" -d "Recoverable file"
