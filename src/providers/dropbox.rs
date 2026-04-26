@@ -353,7 +353,7 @@ impl CloudProvider for DropboxProvider {
         let response = self
             .post_json_with_retry(
                 &format!("{DROPBOX_API_BASE}/users/get_space_usage"),
-                json!({}),
+                Value::Null,
             )
             .await?;
         if !response.status().is_success() {
