@@ -45,10 +45,7 @@ impl Cli {
             Some(Command::Recover { file_id, output }) => {
                 commands::recover::run(file_id, output).await
             }
-            Some(Command::List) => {
-                println!("list command not implemented yet");
-                Ok(())
-            }
+            Some(Command::List) => commands::list::run().await,
             Some(Command::Status) => {
                 println!("status command not implemented yet");
                 Ok(())
