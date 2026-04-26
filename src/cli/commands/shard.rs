@@ -112,9 +112,15 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
     let active_providers = config.providers[..total_shards as usize].to_vec();
 
     let multi_progress = MultiProgress::new();
-    let upload_style =
-        ProgressStyle::with_template("{spinner:.green} {msg} [{elapsed_precise}] {wide_bar}")
-            .map_err(|err| KeplrError::Other(err.into()))?;
+    let upload_style = ProgressStyle::with_template(
+        "{spinner:.green} {msg} [{elapsed_precise}] {bar:40.cyan/blue} {pos}/{len}",
+    )
+    .map_err(|err| KeplrError::Other(err.into()))?;
+    let shard_style = ProgressStyle::with_template("{spinner:.green} {msg} [{elapsed_precise}]")
+        .map_err(|err| KeplrError::Other(err.into()))?;
+    let upload_progress = multi_progress.add(ProgressBar::new(total_shards as u64));
+    upload_progress.set_style(upload_style);
+    upload_progress.set_message("Uploading shards");
 
     let file_id = file_entry.id.clone();
     let upload_start = Instant::now();
@@ -128,7 +134,7 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
         let upload_file_name = file_name.clone();
         let upload_file_id = file_id.clone();
         let progress = multi_progress.add(ProgressBar::new_spinner());
-        progress.set_style(upload_style.clone());
+        progress.set_style(shard_style.clone());
         progress.set_message(format!(
             "Uploading shard {} to {}",
             fragment_index + 1,
@@ -166,9 +172,11 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
     while let Some(result) = upload_set.join_next().await {
         match result {
             Ok(Ok(fragment)) => {
+                upload_progress.inc(1);
                 uploaded_fragments.push(fragment);
             }
             Ok(Err(err)) => {
+                upload_progress.abandon_with_message("Upload failed");
                 eprintln!("Upload failed: {err}");
                 eprintln!(
                     "Cleanup of already-uploaded fragments is not available in the current provider interface."
@@ -176,6 +184,7 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
                 return Err(err.into());
             }
             Err(err) => {
+                upload_progress.abandon_with_message("Upload failed");
                 eprintln!("Upload task failed: {err}");
                 eprintln!(
                     "Cleanup of already-uploaded fragments is not available in the current provider interface."
@@ -188,6 +197,7 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
             }
         }
     }
+    upload_progress.finish_with_message("Uploaded all shards");
     println!(
         "Uploaded {} shards in {}",
         uploaded_fragments.len(),
