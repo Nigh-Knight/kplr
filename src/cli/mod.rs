@@ -43,9 +43,7 @@ impl Cli {
                 total_shards,
             }) => commands::shard::run(file, threshold, total_shards).await,
             Some(Command::Recover { file_id, output }) => {
-                let _ = (file_id, output);
-                println!("recover command not implemented yet");
-                Ok(())
+                commands::recover::run(file_id, output).await
             }
             Some(Command::List) => {
                 println!("list command not implemented yet");

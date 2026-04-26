@@ -13,10 +13,7 @@ use crate::crypto::hashing;
 use crate::crypto::key_derivation::{derive_key, generate_salt};
 use crate::error::KeplrError;
 use crate::models::{FileEntry, FileStatus, Fragment};
-use crate::providers::dropbox::DropboxProvider;
-use crate::providers::google_drive::GoogleDriveProvider;
-use crate::providers::onedrive::OneDriveProvider;
-use crate::providers::CloudProvider;
+use crate::providers::load_provider;
 use crate::storage::config::{config_file_path, manifest_path, Config};
 use crate::storage::manifest::Manifest;
 
@@ -201,13 +198,4 @@ async fn verify_input_file(file_path: &Path) -> Result<()> {
         .into());
     }
     Ok(())
-}
-
-async fn load_provider(name: &str) -> crate::error::Result<Box<dyn CloudProvider>> {
-    match name {
-        "google_drive" => Ok(Box::new(GoogleDriveProvider::new().await?)),
-        "dropbox" => Ok(Box::new(DropboxProvider::new().await?)),
-        "onedrive" => Ok(Box::new(OneDriveProvider::new().await?)),
-        other => Err(KeplrError::Config(format!("unknown provider: {other}"))),
-    }
 }
