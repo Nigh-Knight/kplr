@@ -24,6 +24,8 @@ const DROPBOX_AUTH_URL: &str = "https://www.dropbox.com/oauth2/authorize";
 const DROPBOX_TOKEN_URL: &str = "https://api.dropboxapi.com/oauth2/token";
 const DROPBOX_API_BASE: &str = "https://api.dropboxapi.com/2";
 const DROPBOX_CONTENT_API_BASE: &str = "https://content.dropboxapi.com/2";
+const DROPBOX_SIMPLE_UPLOAD_LIMIT: usize = 100 * 1024 * 1024;
+const DROPBOX_UPLOAD_SESSION_CHUNK_SIZE: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct DropboxSecrets {
@@ -219,34 +221,119 @@ impl DropboxProvider {
         Ok(response)
     }
 
-    async fn upload_with_retry(&self, file_name: &str, data: &[u8]) -> Result<Response> {
+    async fn content_post_with_retry(
+        &self,
+        endpoint: &str,
+        api_arg: Value,
+        body: Vec<u8>,
+    ) -> Result<Response> {
         let token = self.current_access_token()?;
-        let response = self.upload_request(&token, file_name, data).await?;
+        let response = self
+            .content_post_request(&token, endpoint, &api_arg, body.clone())
+            .await?;
 
         if response.status() == StatusCode::UNAUTHORIZED {
             let refreshed = self.refresh_access_token().await?;
-            return self.upload_request(&refreshed, file_name, data).await;
+            return self
+                .content_post_request(&refreshed, endpoint, &api_arg, body)
+                .await;
         }
 
         Ok(response)
     }
 
-    async fn upload_request(&self, token: &str, file_name: &str, data: &[u8]) -> Result<Response> {
+    async fn content_post_request(
+        &self,
+        token: &str,
+        endpoint: &str,
+        api_arg: &Value,
+        body: Vec<u8>,
+    ) -> Result<Response> {
+        self.http_client
+            .post(format!("{DROPBOX_CONTENT_API_BASE}/{endpoint}"))
+            .header(AUTHORIZATION, format!("Bearer {token}"))
+            .header("Dropbox-API-Arg", api_arg.to_string())
+            .header(CONTENT_TYPE, "application/octet-stream")
+            .body(body)
+            .send()
+            .await
+            .map_err(|err| Self::provider_error(err.to_string()))
+    }
+
+    async fn upload_small_file(&self, file_name: &str, data: &[u8]) -> Result<Response> {
         let api_arg = json!({
             "path": format!("/{file_name}"),
             "mode": "add",
             "autorename": true,
         });
 
-        self.http_client
-            .post(format!("{DROPBOX_CONTENT_API_BASE}/files/upload"))
-            .header(AUTHORIZATION, format!("Bearer {token}"))
-            .header("Dropbox-API-Arg", api_arg.to_string())
-            .header(CONTENT_TYPE, "application/octet-stream")
-            .body(data.to_vec())
-            .send()
+        self.content_post_with_retry("files/upload", api_arg, data.to_vec())
             .await
-            .map_err(|err| Self::provider_error(err.to_string()))
+    }
+
+    async fn upload_large_file(&self, file_name: &str, data: &[u8]) -> Result<Response> {
+        let first_chunk_end = data.len().min(DROPBOX_UPLOAD_SESSION_CHUNK_SIZE);
+        let start_response = self
+            .content_post_with_retry(
+                "files/upload_session/start",
+                json!({ "close": false }),
+                data[..first_chunk_end].to_vec(),
+            )
+            .await?;
+        if !start_response.status().is_success() {
+            return Err(Self::response_error("upload session start", start_response).await);
+        }
+
+        let start_json = start_response
+            .json::<Value>()
+            .await
+            .map_err(|err| Self::provider_error(err.to_string()))?;
+        let session_id = start_json
+            .get("session_id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| {
+                Self::provider_error("missing session id in upload response".to_string())
+            })?
+            .to_string();
+
+        let mut offset = first_chunk_end;
+        while data.len().saturating_sub(offset) > DROPBOX_UPLOAD_SESSION_CHUNK_SIZE {
+            let chunk_end = offset + DROPBOX_UPLOAD_SESSION_CHUNK_SIZE;
+            let response = self
+                .content_post_with_retry(
+                    "files/upload_session/append_v2",
+                    json!({
+                    "cursor": {
+                            "session_id": &session_id,
+                            "offset": offset
+                        },
+                        "close": false
+                    }),
+                    data[offset..chunk_end].to_vec(),
+                )
+                .await?;
+            if !response.status().is_success() {
+                return Err(Self::response_error("upload session append", response).await);
+            }
+            offset = chunk_end;
+        }
+
+        self.content_post_with_retry(
+            "files/upload_session/finish",
+            json!({
+                "cursor": {
+                    "session_id": &session_id,
+                    "offset": offset
+                },
+                "commit": {
+                    "path": format!("/{file_name}"),
+                    "mode": "add",
+                    "autorename": true
+                }
+            }),
+            data[offset..].to_vec(),
+        )
+        .await
     }
 
     async fn download_with_retry(&self, file_id: &str) -> Result<Response> {
@@ -318,6 +405,17 @@ impl DropboxProvider {
     fn lock_error() -> KeplrError {
         Self::provider_error("mutex poisoned".to_string())
     }
+
+    async fn response_error(operation: &str, response: Response) -> KeplrError {
+        let status = response.status();
+        let body = response.text().await.unwrap_or_else(|_| String::new());
+        let body = body.trim();
+        if body.is_empty() {
+            Self::provider_error(format!("{operation} failed with status {status}"))
+        } else {
+            Self::provider_error(format!("{operation} failed with status {status}: {body}"))
+        }
+    }
 }
 
 #[async_trait]
@@ -332,12 +430,13 @@ impl CloudProvider for DropboxProvider {
         data: &[u8],
         progress: Option<UnboundedSender<u64>>,
     ) -> Result<String> {
-        let response = self.upload_with_retry(file_name, data).await?;
+        let response = if data.len() <= DROPBOX_SIMPLE_UPLOAD_LIMIT {
+            self.upload_small_file(file_name, data).await?
+        } else {
+            self.upload_large_file(file_name, data).await?
+        };
         if !response.status().is_success() {
-            return Err(Self::provider_error(format!(
-                "upload failed with status {}",
-                response.status()
-            )));
+            return Err(Self::response_error("upload", response).await);
         }
         if let Some(progress) = progress {
             let _ = progress.send(data.len() as u64);

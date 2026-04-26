@@ -5,6 +5,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{KeplrError, Result};
 
+const DEFAULT_MAX_FILE_SIZE: u64 = 10_737_418_240;
+const DEFAULT_CHUNK_SIZE: u64 = 67_108_864;
+const LEGACY_ONE_GIB: u64 = 1_073_741_824;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Config {
@@ -27,8 +31,8 @@ impl Default for Config {
             ],
             default_threshold: 2,
             default_total_shards: 3,
-            max_file_size: 10_737_418_240,
-            chunk_size: 1_073_741_824,
+            max_file_size: DEFAULT_MAX_FILE_SIZE,
+            chunk_size: DEFAULT_CHUNK_SIZE,
         }
     }
 }
@@ -40,7 +44,10 @@ impl Config {
         }
 
         let data = fs::read_to_string(path).map_err(|err| KeplrError::Config(err.to_string()))?;
-        toml::from_str(&data).map_err(|err| KeplrError::Config(err.to_string()))
+        let mut config: Self =
+            toml::from_str(&data).map_err(|err| KeplrError::Config(err.to_string()))?;
+        config.migrate_legacy_limits();
+        Ok(config)
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
@@ -64,7 +71,10 @@ impl Config {
         let data = tokio::fs::read_to_string(path)
             .await
             .map_err(|err| KeplrError::Config(err.to_string()))?;
-        toml::from_str(&data).map_err(|err| KeplrError::Config(err.to_string()))
+        let mut config: Self =
+            toml::from_str(&data).map_err(|err| KeplrError::Config(err.to_string()))?;
+        config.migrate_legacy_limits();
+        Ok(config)
     }
 
     pub async fn save_async(&self, path: &Path) -> Result<()> {
@@ -79,6 +89,16 @@ impl Config {
         tokio::fs::write(path, data)
             .await
             .map_err(|err| KeplrError::Config(err.to_string()))
+    }
+
+    fn migrate_legacy_limits(&mut self) {
+        if self.max_file_size == LEGACY_ONE_GIB {
+            self.max_file_size = DEFAULT_MAX_FILE_SIZE;
+        }
+
+        if self.chunk_size == 0 || self.chunk_size == LEGACY_ONE_GIB {
+            self.chunk_size = DEFAULT_CHUNK_SIZE;
+        }
     }
 }
 
@@ -120,7 +140,7 @@ pub async fn manifest_path_async() -> Result<PathBuf> {
 mod tests {
     use tempfile::tempdir;
 
-    use super::Config;
+    use super::{Config, DEFAULT_CHUNK_SIZE, DEFAULT_MAX_FILE_SIZE};
 
     #[test]
     fn default_config_has_expected_values() {
@@ -133,8 +153,8 @@ mod tests {
         );
         assert_eq!(config.default_threshold, 2);
         assert_eq!(config.default_total_shards, 3);
-        assert_eq!(config.max_file_size, 10_737_418_240);
-        assert_eq!(config.chunk_size, 1_073_741_824);
+        assert_eq!(config.max_file_size, DEFAULT_MAX_FILE_SIZE);
+        assert_eq!(config.chunk_size, DEFAULT_CHUNK_SIZE);
     }
 
     #[test]
@@ -157,5 +177,28 @@ mod tests {
         let loaded = Config::load(&path).unwrap();
 
         assert_eq!(loaded, Config::default());
+    }
+
+    #[test]
+    fn load_migrates_legacy_max_file_size() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(
+            &path,
+            r#"
+version = "0.1.0"
+providers = ["google_drive", "dropbox", "onedrive"]
+default_threshold = 2
+default_total_shards = 3
+max_file_size = 1073741824
+chunk_size = 1073741824
+"#,
+        )
+        .unwrap();
+
+        let loaded = Config::load(&path).unwrap();
+
+        assert_eq!(loaded.max_file_size, DEFAULT_MAX_FILE_SIZE);
+        assert_eq!(loaded.chunk_size, DEFAULT_CHUNK_SIZE);
     }
 }
