@@ -26,11 +26,17 @@ pub async fn run() -> Result<()> {
 
             match load_provider(&provider_name).await {
                 Ok(provider) => {
-                    let online = provider.ping().await.unwrap_or(false);
-                    let quota = if online {
-                        provider.quota().await.ok()
+                    let (online, note) = match provider.ping().await {
+                        Ok(online) => (online, None),
+                        Err(err) => (false, Some(err.to_string())),
+                    };
+                    let (quota, note) = if online {
+                        match provider.quota().await {
+                            Ok(quota) => (Some(quota), note),
+                            Err(err) => (None, Some(err.to_string())),
+                        }
                     } else {
-                        None
+                        (None, note)
                     };
                     progress.finish_with_message(format!("Checked {provider_name}"));
                     Ok::<_, anyhow::Error>(StatusRow {
@@ -39,9 +45,10 @@ pub async fn run() -> Result<()> {
                         used_bytes: quota.as_ref().map(|value| value.used_bytes),
                         total_bytes: quota.as_ref().map(|value| value.total_bytes),
                         fragment_count,
+                        note,
                     })
                 }
-                Err(_) => {
+                Err(err) => {
                     progress.finish_with_message(format!("Checked {provider_name}"));
                     Ok(StatusRow {
                         provider: provider_name,
@@ -49,6 +56,7 @@ pub async fn run() -> Result<()> {
                         used_bytes: None,
                         total_bytes: None,
                         fragment_count,
+                        note: Some(err.to_string()),
                     })
                 }
             }
@@ -62,10 +70,10 @@ pub async fn run() -> Result<()> {
     rows.sort_by(|left, right| left.provider.cmp(&right.provider));
 
     println!(
-        "{:<14} {:<8} {:<10} {:<10} {:<10}",
-        "Provider", "Status", "Used", "Capacity", "Fragments"
+        "{:<14} {:<8} {:<10} {:<10} {:<10} {}",
+        "Provider", "Status", "Used", "Capacity", "Fragments", "Notes"
     );
-    println!("{}", "-".repeat(60));
+    println!("{}", "-".repeat(96));
 
     let mut has_down_provider = false;
     let mut high_capacity = Vec::new();
@@ -93,8 +101,13 @@ pub async fn run() -> Result<()> {
         }
 
         println!(
-            "{:<14} {:<8} {:<10} {:<10} {:<10}",
-            row.provider, status, used, capacity, row.fragment_count
+            "{:<14} {:<8} {:<10} {:<10} {:<10} {}",
+            row.provider,
+            status,
+            used,
+            capacity,
+            row.fragment_count,
+            row.note.as_deref().unwrap_or("-")
         );
     }
 
@@ -126,6 +139,7 @@ struct StatusRow {
     used_bytes: Option<u64>,
     total_bytes: Option<u64>,
     fragment_count: u64,
+    note: Option<String>,
 }
 
 fn human_size(size: u64) -> String {
