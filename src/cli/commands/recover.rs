@@ -53,13 +53,14 @@ pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
     .map_err(|err| KeplrError::Other(err.into()))?;
     let shard_style = ProgressStyle::with_template("{spinner:.green} {msg} [{elapsed_precise}]")
         .map_err(|err| KeplrError::Other(err.into()))?;
-    let download_progress = multi_progress.add(ProgressBar::new(file_entry.total_shards as u64));
+    let required_fragments = file_entry.threshold as usize;
+    let download_progress = multi_progress.add(ProgressBar::new(file_entry.threshold as u64));
     download_progress.set_style(progress_style);
-    download_progress.set_message("Downloading shards");
+    download_progress.set_message("Downloading required shards");
+    download_progress.enable_steady_tick(std::time::Duration::from_millis(100));
 
     let mut download_set = JoinSet::new();
     for fragment in fragments {
-        let provider = load_provider(&fragment.provider).await?;
         let progress = multi_progress.add(ProgressBar::new_spinner());
         progress.set_style(shard_style.clone());
         progress.set_message(format!(
@@ -70,6 +71,7 @@ pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
         progress.enable_steady_tick(std::time::Duration::from_millis(100));
 
         download_set.spawn(async move {
+            let provider = load_provider(&fragment.provider).await?;
             let bytes = provider.download(&fragment.provider_file_id).await?;
             progress.finish_with_message(format!(
                 "Downloaded shard {} from {}",
@@ -81,12 +83,18 @@ pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
     }
 
     let mut recovered_fragments = Vec::new();
+    let mut reached_threshold = false;
     while let Some(result) = download_set.join_next().await {
         match result {
             Ok(Ok((fragment, bytes))) => {
-                download_progress.inc(1);
                 if hashing::hash(&bytes) == fragment.fragment_hash {
+                    download_progress.inc(1);
                     recovered_fragments.push(bytes);
+                    if recovered_fragments.len() == required_fragments {
+                        reached_threshold = true;
+                        download_set.abort_all();
+                        break;
+                    }
                 } else {
                     eprintln!(
                         "{}",
@@ -114,20 +122,36 @@ pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
             }
         }
     }
-    download_progress.finish_with_message("Downloaded available shards");
+    while let Some(result) = download_set.join_next().await {
+        match result {
+            Ok(Ok(_)) | Err(_) => {}
+            Ok(Err(err)) if !reached_threshold => {
+                download_progress.abandon_with_message("Download failed");
+                eprintln!(
+                    "{}",
+                    format!("Warning: fragment download failed: {err}").yellow()
+                );
+            }
+            Ok(Err(_)) => {}
+        }
+    }
+    download_progress.finish_with_message(if reached_threshold {
+        "Downloaded required shards"
+    } else {
+        "Downloaded available shards"
+    });
 
-    if recovered_fragments.len() < file_entry.threshold as usize {
+    if recovered_fragments.len() < required_fragments {
         return Err(KeplrError::InsufficientFragments {
             have: recovered_fragments.len(),
-            need: file_entry.threshold as usize,
+            need: required_fragments,
         }
         .into());
     }
 
     println!("Reconstructing...");
     let fragmenter = Fragmenter::new(file_entry.threshold, file_entry.total_shards)?;
-    let encrypted =
-        fragmenter.reconstruct(&recovered_fragments[..file_entry.threshold as usize])?;
+    let encrypted = fragmenter.reconstruct(&recovered_fragments[..required_fragments])?;
 
     println!("Decrypting...");
     let salt_bytes = STANDARD
