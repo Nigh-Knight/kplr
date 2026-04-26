@@ -147,6 +147,36 @@ impl Manifest {
         })
     }
 
+    pub fn resolve_file_id(&self, query: &str) -> Result<String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "
+                SELECT id
+                FROM files
+                WHERE status = 'active' AND id LIKE ?1
+                ORDER BY created_at DESC
+                ",
+            )
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+
+        let rows = stmt
+            .query_map(params![format!("{query}%")], |row| row.get::<_, String>(0))
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+
+        let matches = rows
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+
+        match matches.len() {
+            0 => Err(KeplrError::NotFound(query.to_string())),
+            1 => Ok(matches[0].clone()),
+            _ => Err(KeplrError::Config(format!(
+                "file id prefix is ambiguous: {query}"
+            ))),
+        }
+    }
+
     pub fn get_fragments(&self, file_id: &str) -> Result<Vec<Fragment>> {
         let mut stmt = self
             .conn

@@ -21,8 +21,9 @@ pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
     let manifest_db_path = manifest_path_async().await?;
     let (file_entry, fragments) = {
         let manifest = Manifest::open(&manifest_db_path)?;
-        let file_entry = manifest.get_file(&file_id)?;
-        let fragments = manifest.get_fragments(&file_id)?;
+        let resolved_file_id = manifest.resolve_file_id(&file_id)?;
+        let file_entry = manifest.get_file(&resolved_file_id)?;
+        let fragments = manifest.get_fragments(&resolved_file_id)?;
         (file_entry, fragments)
     };
 

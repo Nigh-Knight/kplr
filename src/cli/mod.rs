@@ -7,7 +7,8 @@ use std::path::PathBuf;
 #[derive(Debug, Parser)]
 #[command(
     name = "keplr",
-    about = "Encrypted distributed backup using Shamir's Secret Sharing"
+    about = "Encrypted distributed backup using Shamir's Secret Sharing",
+    arg_required_else_help = true
 )]
 pub struct Cli {
     #[command(subcommand)]
@@ -47,10 +48,7 @@ impl Cli {
             }
             Some(Command::List) => commands::list::run().await,
             Some(Command::Status) => commands::status::run().await,
-            None => {
-                println!("keplr bootstrap");
-                Ok(())
-            }
+            None => Ok(()),
         }
     }
 }

@@ -14,17 +14,17 @@ pub async fn run() -> Result<()> {
     }
 
     println!(
-        "{:<36} {:<24} {:<10} {:<11} {:<12}",
+        "{:<10} {:<24} {:<10} {:<11} {:<12}",
         "File ID", "Name", "Size", "Fragments", "Created"
     );
-    println!("{}", "-".repeat(100));
+    println!("{}", "-".repeat(72));
 
     for file in files {
         let fragments = manifest.get_fragments(&file.id)?;
         let fragment_display = format!("{}/{}", fragments.len(), file.total_shards);
         let row = format!(
-            "{:<36} {:<24} {:<10} {:<11} {:<12}",
-            file.id,
+            "{:<10} {:<24} {:<10} {:<11} {:<12}",
+            short_id(&file.id),
             truncate_name(&file.original_name),
             human_size(file.file_size),
             fragment_display,
@@ -41,6 +41,11 @@ pub async fn run() -> Result<()> {
     }
 
     Ok(())
+}
+
+fn short_id(id: &str) -> &str {
+    let end = usize::min(8, id.len());
+    &id[..end]
 }
 
 fn truncate_name(name: &str) -> String {
@@ -71,7 +76,12 @@ fn human_size(size: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{human_size, truncate_name};
+    use super::{human_size, short_id, truncate_name};
+
+    #[test]
+    fn short_id_returns_first_eight_chars() {
+        assert_eq!(short_id("1234567890"), "12345678");
+    }
 
     #[test]
     fn truncate_name_adds_ellipsis() {
