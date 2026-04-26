@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 pub struct Fragment {
     pub id: String,
     pub file_id: String,
+    pub chunk_index: u32,
     pub fragment_index: u8,
     pub provider: String,
     pub provider_file_id: String,

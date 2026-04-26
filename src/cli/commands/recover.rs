@@ -5,6 +5,9 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use colored::Colorize;
 use dialoguer::{Confirm, Password};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use tokio::io::AsyncWriteExt;
 use tokio::task::JoinSet;
 
 use crate::crypto::compression;
@@ -54,17 +57,92 @@ pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
     let shard_style = ProgressStyle::with_template("{spinner:.green} {msg} [{elapsed_precise}]")
         .map_err(|err| KeplrError::Other(err.into()))?;
     let required_fragments = file_entry.threshold as usize;
-    let download_progress = multi_progress.add(ProgressBar::new(file_entry.threshold as u64));
+    let chunk_groups = group_fragments_by_chunk(fragments);
+    let download_progress = multi_progress.add(ProgressBar::new(
+        (required_fragments * chunk_groups.len()) as u64,
+    ));
     download_progress.set_style(progress_style);
     download_progress.set_message("Downloading required shards");
     download_progress.enable_steady_tick(std::time::Duration::from_millis(100));
 
+    let fragmenter = Fragmenter::new(file_entry.threshold, file_entry.total_shards)?;
+    let salt_bytes = STANDARD
+        .decode(&file_entry.kdf_salt)
+        .map_err(|err| KeplrError::Crypto(err.to_string()))?;
+    let salt: [u8; 16] = salt_bytes
+        .as_slice()
+        .try_into()
+        .map_err(|_| KeplrError::Crypto("invalid stored KDF salt".to_string()))?;
+    let key = derive_key(&passphrase, &salt)?;
+    let cipher = Cipher::new(key);
+    let mut output_file = tokio::fs::File::create(&output_path).await?;
+    let mut file_hasher = Sha256::new();
+
+    for (chunk_index, chunk_fragments) in chunk_groups {
+        let recovered_fragments = download_chunk_fragments(
+            chunk_index,
+            chunk_fragments,
+            required_fragments,
+            &multi_progress,
+            &download_progress,
+            &shard_style,
+        )
+        .await?;
+
+        println!("Reconstructing chunk {}...", chunk_index + 1);
+        let encrypted = fragmenter.reconstruct(&recovered_fragments)?;
+
+        println!("Decrypting chunk {}...", chunk_index + 1);
+        let decrypted = cipher
+            .decrypt(&encrypted)
+            .map_err(|_| KeplrError::Crypto("Wrong passphrase or corrupted data".to_string()))?;
+
+        println!("Decompressing chunk {}...", chunk_index + 1);
+        let decompressed = compression::decompress(&decrypted)?;
+        file_hasher.update(&decompressed);
+        output_file.write_all(&decompressed).await?;
+    }
+
+    output_file.flush().await?;
+    download_progress.finish_with_message("Downloaded required shards");
+
+    if hex::encode(file_hasher.finalize()) != file_entry.file_hash {
+        return Err(KeplrError::Crypto("File integrity check failed".to_string()).into());
+    }
+
+    println!("\u{2713} Recovered to {}", output_path.display());
+
+    Ok(())
+}
+
+fn group_fragments_by_chunk(
+    fragments: Vec<crate::models::Fragment>,
+) -> BTreeMap<u32, Vec<crate::models::Fragment>> {
+    let mut grouped = BTreeMap::new();
+    for fragment in fragments {
+        grouped
+            .entry(fragment.chunk_index)
+            .or_insert_with(Vec::new)
+            .push(fragment);
+    }
+    grouped
+}
+
+async fn download_chunk_fragments(
+    chunk_index: u32,
+    fragments: Vec<crate::models::Fragment>,
+    required_fragments: usize,
+    multi_progress: &MultiProgress,
+    download_progress: &ProgressBar,
+    shard_style: &ProgressStyle,
+) -> Result<Vec<Vec<u8>>> {
     let mut download_set = JoinSet::new();
     for fragment in fragments {
         let progress = multi_progress.add(ProgressBar::new_spinner());
         progress.set_style(shard_style.clone());
         progress.set_message(format!(
-            "Downloading shard {} from {}",
+            "Downloading chunk {} shard {} from {}",
+            chunk_index + 1,
             fragment.fragment_index + 1,
             fragment.provider
         ));
@@ -74,7 +152,8 @@ pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
             let provider = load_provider(&fragment.provider).await?;
             let bytes = provider.download(&fragment.provider_file_id).await?;
             progress.finish_with_message(format!(
-                "Downloaded shard {} from {}",
+                "Downloaded chunk {} shard {} from {}",
+                chunk_index + 1,
                 fragment.fragment_index + 1,
                 fragment.provider
             ));
@@ -99,22 +178,22 @@ pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
                     eprintln!(
                         "{}",
                         format!(
-                            "Warning: hash mismatch for fragment {} from {}",
-                            fragment.fragment_index, fragment.provider
+                            "Warning: hash mismatch for chunk {} shard {} from {}",
+                            chunk_index + 1,
+                            fragment.fragment_index + 1,
+                            fragment.provider
                         )
                         .yellow()
                     );
                 }
             }
             Ok(Err(err)) => {
-                download_progress.abandon_with_message("Download failed");
                 eprintln!(
                     "{}",
                     format!("Warning: fragment download failed: {err}").yellow()
                 );
             }
             Err(err) => {
-                download_progress.abandon_with_message("Download failed");
                 eprintln!(
                     "{}",
                     format!("Warning: download task failed: {err}").yellow()
@@ -122,26 +201,17 @@ pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
             }
         }
     }
+
     while let Some(result) = download_set.join_next().await {
-        match result {
-            Ok(Ok(_)) | Err(_) => {}
-            Ok(Err(err)) if !reached_threshold => {
-                download_progress.abandon_with_message("Download failed");
-                eprintln!(
-                    "{}",
-                    format!("Warning: fragment download failed: {err}").yellow()
-                );
-            }
-            Ok(Err(_)) => {}
+        if let Ok(Err(err)) = result {
+            eprintln!(
+                "{}",
+                format!("Warning: fragment download failed: {err}").yellow()
+            );
         }
     }
-    download_progress.finish_with_message(if reached_threshold {
-        "Downloaded required shards"
-    } else {
-        "Downloaded available shards"
-    });
 
-    if recovered_fragments.len() < required_fragments {
+    if !reached_threshold {
         return Err(KeplrError::InsufficientFragments {
             have: recovered_fragments.len(),
             need: required_fragments,
@@ -149,31 +219,5 @@ pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
         .into());
     }
 
-    println!("Reconstructing...");
-    let fragmenter = Fragmenter::new(file_entry.threshold, file_entry.total_shards)?;
-    let encrypted = fragmenter.reconstruct(&recovered_fragments[..required_fragments])?;
-
-    println!("Decrypting...");
-    let salt_bytes = STANDARD
-        .decode(&file_entry.kdf_salt)
-        .map_err(|err| KeplrError::Crypto(err.to_string()))?;
-    let salt: [u8; 16] = salt_bytes
-        .as_slice()
-        .try_into()
-        .map_err(|_| KeplrError::Crypto("invalid stored KDF salt".to_string()))?;
-    let key = derive_key(&passphrase, &salt)?;
-    let decrypted = Cipher::new(key)
-        .decrypt(&encrypted)
-        .map_err(|_| KeplrError::Crypto("Wrong passphrase or corrupted data".to_string()))?;
-
-    println!("Decompressing...");
-    let decompressed = compression::decompress(&decrypted)?;
-    if hashing::hash(&decompressed) != file_entry.file_hash {
-        return Err(KeplrError::Crypto("File integrity check failed".to_string()).into());
-    }
-
-    tokio::fs::write(&output_path, decompressed).await?;
-    println!("\u{2713} Recovered to {}", output_path.display());
-
-    Ok(())
+    Ok(recovered_fragments)
 }

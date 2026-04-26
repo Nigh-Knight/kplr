@@ -34,7 +34,8 @@ pub async fn run() -> Result<()> {
                     println!(
                         "{}",
                         format!(
-                            "Removed shard {} from {}",
+                            "Removed chunk {} shard {} from {}",
+                            fragment.chunk_index + 1,
                             fragment.fragment_index + 1,
                             fragment.provider
                         )
@@ -46,7 +47,8 @@ pub async fn run() -> Result<()> {
                     eprintln!(
                         "{}",
                         format!(
-                            "Failed to remove shard {} from {}: {}",
+                            "Failed to remove chunk {} shard {} from {}: {}",
+                            fragment.chunk_index + 1,
                             fragment.fragment_index + 1,
                             fragment.provider,
                             err

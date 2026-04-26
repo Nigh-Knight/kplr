@@ -37,6 +37,7 @@ impl Manifest {
                 CREATE TABLE IF NOT EXISTS fragments (
                     id TEXT PRIMARY KEY,
                     file_id TEXT NOT NULL,
+                    chunk_index INTEGER NOT NULL DEFAULT 0,
                     fragment_index INTEGER NOT NULL,
                     provider TEXT NOT NULL,
                     provider_file_id TEXT NOT NULL,
@@ -48,7 +49,33 @@ impl Manifest {
                 CREATE INDEX IF NOT EXISTS idx_fragments_file_id ON fragments(file_id);
                 ",
             )
-            .map_err(|err| KeplrError::Storage(err.to_string()))
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+
+        let has_chunk_index = {
+            let mut stmt = self
+                .conn
+                .prepare("PRAGMA table_info(fragments)")
+                .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(1))
+                .map_err(|err| KeplrError::Storage(err.to_string()))?;
+
+            rows.collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(|err| KeplrError::Storage(err.to_string()))?
+                .into_iter()
+                .any(|name| name == "chunk_index")
+        };
+
+        if !has_chunk_index {
+            self.conn
+                .execute(
+                    "ALTER TABLE fragments ADD COLUMN chunk_index INTEGER NOT NULL DEFAULT 0",
+                    [],
+                )
+                .map_err(|err| KeplrError::Storage(err.to_string()))?;
+        }
+
+        Ok(())
     }
 
     pub fn add_file(&self, file: &FileEntry) -> Result<()> {
@@ -81,13 +108,14 @@ impl Manifest {
             .execute(
                 "
                 INSERT INTO fragments (
-                    id, file_id, fragment_index, provider, provider_file_id,
+                    id, file_id, chunk_index, fragment_index, provider, provider_file_id,
                     fragment_size, fragment_hash
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                 ",
                 params![
                     fragment.id,
                     fragment.file_id,
+                    fragment.chunk_index,
                     fragment.fragment_index,
                     fragment.provider,
                     fragment.provider_file_id,
@@ -202,11 +230,11 @@ impl Manifest {
             .conn
             .prepare(
                 "
-                SELECT id, file_id, fragment_index, provider, provider_file_id,
+                SELECT id, file_id, chunk_index, fragment_index, provider, provider_file_id,
                        fragment_size, fragment_hash
                 FROM fragments
                 WHERE file_id = ?1
-                ORDER BY fragment_index ASC
+                ORDER BY chunk_index ASC, fragment_index ASC
                 ",
             )
             .map_err(|err| KeplrError::Storage(err.to_string()))?;
@@ -216,17 +244,68 @@ impl Manifest {
                 Ok(Fragment {
                     id: row.get(0)?,
                     file_id: row.get(1)?,
-                    fragment_index: row.get(2)?,
-                    provider: row.get(3)?,
-                    provider_file_id: row.get(4)?,
-                    fragment_size: row.get(5)?,
-                    fragment_hash: row.get(6)?,
+                    chunk_index: row.get(2)?,
+                    fragment_index: row.get(3)?,
+                    provider: row.get(4)?,
+                    provider_file_id: row.get(5)?,
+                    fragment_size: row.get(6)?,
+                    fragment_hash: row.get(7)?,
                 })
             })
             .map_err(|err| KeplrError::Storage(err.to_string()))?;
 
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|err| KeplrError::Storage(err.to_string()))
+    }
+
+    pub fn find_active_file_by_hash(&self, file_hash: &str) -> Result<Option<FileEntry>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "
+                SELECT id, original_name, file_size, file_hash, threshold, total_shards,
+                       kdf_salt, created_at, status
+                FROM files
+                WHERE status = 'active' AND file_hash = ?1
+                ORDER BY created_at DESC
+                LIMIT 1
+                ",
+            )
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+
+        match stmt.query_row(params![file_hash], |row| {
+            let created_at: String = row.get(7)?;
+            let status: String = row.get(8)?;
+            Ok(FileEntry {
+                id: row.get(0)?,
+                original_name: row.get(1)?,
+                file_size: row.get(2)?,
+                file_hash: row.get(3)?,
+                threshold: row.get(4)?,
+                total_shards: row.get(5)?,
+                kdf_salt: row.get(6)?,
+                created_at: chrono::DateTime::parse_from_rfc3339(&created_at)
+                    .map_err(|err| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            7,
+                            rusqlite::types::Type::Text,
+                            Box::new(err),
+                        )
+                    })?
+                    .with_timezone(&chrono::Utc),
+                status: FileStatus::from_str(&status).map_err(|err| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        8,
+                        rusqlite::types::Type::Text,
+                        Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, err)),
+                    )
+                })?,
+            })
+        }) {
+            Ok(file) => Ok(Some(file)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(err) => Err(KeplrError::Storage(err.to_string())),
+        }
     }
 
     pub fn get_uploading_files(&self) -> Result<Vec<FileEntry>> {
@@ -378,6 +457,7 @@ mod tests {
         Fragment {
             id: format!("fragment-{index}"),
             file_id,
+            chunk_index: 0,
             fragment_index: index,
             provider: provider.to_string(),
             provider_file_id: format!("remote-{index}"),
@@ -512,5 +592,20 @@ mod tests {
         let err = manifest.get_file("missing").unwrap_err();
 
         assert!(matches!(err, KeplrError::NotFound(id) if id == "missing"));
+    }
+
+    #[test]
+    fn find_active_file_by_hash_returns_only_active_match() {
+        let dir = tempdir().unwrap();
+        let manifest = Manifest::open(&dir.path().join("manifest.db")).unwrap();
+        let active = sample_file(FileStatus::Active);
+        let uploading = sample_file(FileStatus::Uploading);
+
+        manifest.add_file(&uploading).unwrap();
+        manifest.add_file(&active).unwrap();
+
+        let found = manifest.find_active_file_by_hash("hash").unwrap().unwrap();
+
+        assert_eq!(found.id, active.id);
     }
 }

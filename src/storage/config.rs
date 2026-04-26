@@ -6,12 +6,14 @@ use serde::{Deserialize, Serialize};
 use crate::error::{KeplrError, Result};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
 pub struct Config {
     pub version: String,
     pub providers: Vec<String>,
     pub default_threshold: u8,
     pub default_total_shards: u8,
     pub max_file_size: u64,
+    pub chunk_size: u64,
 }
 
 impl Default for Config {
@@ -25,7 +27,8 @@ impl Default for Config {
             ],
             default_threshold: 2,
             default_total_shards: 3,
-            max_file_size: 1_073_741_824,
+            max_file_size: 10_737_418_240,
+            chunk_size: 1_073_741_824,
         }
     }
 }
@@ -130,7 +133,8 @@ mod tests {
         );
         assert_eq!(config.default_threshold, 2);
         assert_eq!(config.default_total_shards, 3);
-        assert_eq!(config.max_file_size, 1_073_741_824);
+        assert_eq!(config.max_file_size, 10_737_418_240);
+        assert_eq!(config.chunk_size, 1_073_741_824);
     }
 
     #[test]
