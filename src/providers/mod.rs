@@ -101,6 +101,7 @@ impl OAuthCallbackListener {
             Self::write_response(
                 &mut stream,
                 "400 Bad Request",
+                "text/html; charset=utf-8",
                 "Invalid OAuth callback. Return to keplr and try again.",
             )
             .await?;
@@ -111,6 +112,7 @@ impl OAuthCallbackListener {
             Self::write_response(
                 &mut stream,
                 "400 Bad Request",
+                "text/html; charset=utf-8",
                 "Invalid OAuth callback. Return to keplr and try again.",
             )
             .await?;
@@ -121,6 +123,7 @@ impl OAuthCallbackListener {
             Self::write_response(
                 &mut stream,
                 "404 Not Found",
+                "text/html; charset=utf-8",
                 "OAuth callback endpoint not found.",
             )
             .await?;
@@ -135,13 +138,20 @@ impl OAuthCallbackListener {
             Self::write_response(
                 &mut stream,
                 "400 Bad Request",
+                "text/html; charset=utf-8",
                 "Missing authorization code. Return to keplr and try again.",
             )
             .await?;
             return Ok(None);
         };
 
-        Self::write_response(&mut stream, "200 OK", success_message).await?;
+        Self::write_response(
+            &mut stream,
+            "200 OK",
+            "text/html; charset=utf-8",
+            &Self::success_page(success_message),
+        )
+        .await?;
 
         Ok(Some(code))
     }
@@ -149,11 +159,12 @@ impl OAuthCallbackListener {
     async fn write_response(
         stream: &mut tokio::net::TcpStream,
         status: &str,
+        content_type: &str,
         body: &str,
     ) -> Result<()> {
         stream
             .write_all(
-                format!("HTTP/1.1 {status}\r\nContent-Type: text/plain\r\n\r\n{body}\r\n")
+                format!("HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\n\r\n{body}\r\n")
                     .as_bytes(),
             )
             .await
@@ -161,6 +172,12 @@ impl OAuthCallbackListener {
                 provider: "oauth_callback".to_string(),
                 message: err.to_string(),
             })
+    }
+
+    fn success_page(message: &str) -> String {
+        format!(
+            "<!doctype html><html><head><meta charset=\"utf-8\"><title>keplr authentication complete</title></head><body><p>{message}</p><p>This window should close automatically.</p><script>window.close();setTimeout(function(){{document.body.insertAdjacentHTML('beforeend','<p>You can close this tab if it stays open.</p>');}},750);</script></body></html>"
+        )
     }
 }
 
