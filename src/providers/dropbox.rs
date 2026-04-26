@@ -272,6 +272,17 @@ impl DropboxProvider {
             .map_err(|err| Self::provider_error(err.to_string()))
     }
 
+    async fn delete_with_retry(&self, file_id: &str) -> Result<Response> {
+        let response = self
+            .post_json_with_retry(
+                &format!("{DROPBOX_API_BASE}/files/delete_v2"),
+                json!({ "path": file_id }),
+            )
+            .await?;
+
+        Ok(response)
+    }
+
     fn current_access_token(&self) -> Result<String> {
         self.access_token
             .lock()
@@ -347,6 +358,24 @@ impl CloudProvider for DropboxProvider {
             .await
             .map(|bytes| bytes.to_vec())
             .map_err(|err| Self::provider_error(err.to_string()))
+    }
+
+    async fn delete(&self, file_id: &str) -> Result<()> {
+        let response = self.delete_with_retry(file_id).await?;
+        if response.status().is_success() {
+            return Ok(());
+        }
+
+        let status = response.status();
+        let body = response.text().await.unwrap_or_else(|_| String::new());
+        if status == StatusCode::CONFLICT && body.contains("not_found") {
+            return Ok(());
+        }
+
+        Err(Self::provider_error(format!(
+            "delete failed with status {}",
+            status
+        )))
     }
 
     async fn quota(&self) -> Result<Quota> {

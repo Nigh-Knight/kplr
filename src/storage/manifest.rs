@@ -229,6 +229,70 @@ impl Manifest {
             .map_err(|err| KeplrError::Storage(err.to_string()))
     }
 
+    pub fn get_uploading_files(&self) -> Result<Vec<FileEntry>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "
+                SELECT id, original_name, file_size, file_hash, threshold, total_shards,
+                       kdf_salt, created_at, status
+                FROM files
+                WHERE status = 'uploading'
+                ORDER BY created_at DESC
+                ",
+            )
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+
+        let rows = stmt
+            .query_map([], |row| {
+                let created_at: String = row.get(7)?;
+                let status: String = row.get(8)?;
+                Ok(FileEntry {
+                    id: row.get(0)?,
+                    original_name: row.get(1)?,
+                    file_size: row.get(2)?,
+                    file_hash: row.get(3)?,
+                    threshold: row.get(4)?,
+                    total_shards: row.get(5)?,
+                    kdf_salt: row.get(6)?,
+                    created_at: chrono::DateTime::parse_from_rfc3339(&created_at)
+                        .map_err(|err| {
+                            rusqlite::Error::FromSqlConversionFailure(
+                                7,
+                                rusqlite::types::Type::Text,
+                                Box::new(err),
+                            )
+                        })?
+                        .with_timezone(&chrono::Utc),
+                    status: FileStatus::from_str(&status).map_err(|err| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            8,
+                            rusqlite::types::Type::Text,
+                            Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, err)),
+                        )
+                    })?,
+                })
+            })
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|err| KeplrError::Storage(err.to_string()))
+    }
+
+    pub fn delete_fragment(&self, fragment_id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM fragments WHERE id = ?1", params![fragment_id])
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+        Ok(())
+    }
+
+    pub fn delete_file(&self, file_id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM files WHERE id = ?1", params![file_id])
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+        Ok(())
+    }
+
     pub fn list_files(&self) -> Result<Vec<FileEntry>> {
         let mut stmt = self
             .conn
@@ -408,6 +472,21 @@ mod tests {
 
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].id, active.id);
+    }
+
+    #[test]
+    fn get_uploading_files_returns_only_uploading_rows() {
+        let dir = tempdir().unwrap();
+        let manifest = Manifest::open(&dir.path().join("manifest.db")).unwrap();
+        let uploading = sample_file(FileStatus::Uploading);
+        let active = sample_file(FileStatus::Active);
+        manifest.add_file(&uploading).unwrap();
+        manifest.add_file(&active).unwrap();
+
+        let files = manifest.get_uploading_files().unwrap();
+
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].id, uploading.id);
     }
 
     #[test]

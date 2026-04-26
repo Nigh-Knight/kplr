@@ -18,6 +18,7 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 pub enum Command {
     Init,
+    CleanupPartials,
     Shard {
         file: PathBuf,
         #[arg(short = 't', long, default_value_t = 2)]
@@ -38,6 +39,7 @@ impl Cli {
     pub async fn run(self) -> Result<()> {
         match self.command {
             Some(Command::Init) => commands::init::run().await,
+            Some(Command::CleanupPartials) => commands::cleanup_partials::run().await,
             Some(Command::Shard {
                 file,
                 threshold,

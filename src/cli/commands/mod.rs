@@ -1,3 +1,4 @@
+pub mod cleanup_partials;
 pub mod init;
 pub mod list;
 pub mod recover;

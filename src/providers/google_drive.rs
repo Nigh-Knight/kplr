@@ -226,6 +226,30 @@ impl GoogleDriveProvider {
         Ok(response)
     }
 
+    async fn delete_with_retry(&self, url: &str) -> Result<reqwest::Response> {
+        let token = self.current_access_token()?;
+        let response = self
+            .http_client
+            .delete(url)
+            .header(AUTHORIZATION, format!("Bearer {token}"))
+            .send()
+            .await
+            .map_err(|err| Self::provider_error(err.to_string()))?;
+
+        if response.status() == StatusCode::UNAUTHORIZED {
+            let refreshed = self.refresh_access_token().await?;
+            return self
+                .http_client
+                .delete(url)
+                .header(AUTHORIZATION, format!("Bearer {refreshed}"))
+                .send()
+                .await
+                .map_err(|err| Self::provider_error(err.to_string()));
+        }
+
+        Ok(response)
+    }
+
     async fn post_upload_with_retry(
         &self,
         file_name: &str,
@@ -358,6 +382,20 @@ impl CloudProvider for GoogleDriveProvider {
             .await
             .map(|bytes| bytes.to_vec())
             .map_err(|err| Self::provider_error(err.to_string()))
+    }
+
+    async fn delete(&self, file_id: &str) -> Result<()> {
+        let response = self
+            .delete_with_retry(&format!("{GOOGLE_API_BASE}/files/{file_id}"))
+            .await?;
+        if response.status().is_success() || response.status() == StatusCode::NOT_FOUND {
+            return Ok(());
+        }
+
+        Err(Self::provider_error(format!(
+            "delete failed with status {}",
+            response.status()
+        )))
     }
 
     async fn quota(&self) -> Result<Quota> {
