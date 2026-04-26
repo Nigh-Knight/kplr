@@ -1,0 +1,335 @@
+use std::path::Path;
+use std::str::FromStr;
+
+use rusqlite::{params, Connection};
+
+use crate::error::{KeplrError, Result};
+use crate::models::{FileEntry, FileStatus, Fragment};
+
+pub struct Manifest {
+    conn: Connection,
+}
+
+impl Manifest {
+    pub fn open(path: &Path) -> Result<Self> {
+        let conn = Connection::open(path).map_err(|err| KeplrError::Storage(err.to_string()))?;
+        let manifest = Self { conn };
+        manifest.init_schema()?;
+        Ok(manifest)
+    }
+
+    fn init_schema(&self) -> Result<()> {
+        self.conn
+            .execute_batch(
+                "
+                CREATE TABLE IF NOT EXISTS files (
+                    id TEXT PRIMARY KEY,
+                    original_name TEXT NOT NULL,
+                    file_size INTEGER NOT NULL,
+                    file_hash TEXT NOT NULL,
+                    threshold INTEGER NOT NULL,
+                    total_shards INTEGER NOT NULL,
+                    kdf_salt TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    status TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS fragments (
+                    id TEXT PRIMARY KEY,
+                    file_id TEXT NOT NULL,
+                    fragment_index INTEGER NOT NULL,
+                    provider TEXT NOT NULL,
+                    provider_file_id TEXT NOT NULL,
+                    fragment_size INTEGER NOT NULL,
+                    fragment_hash TEXT NOT NULL,
+                    FOREIGN KEY(file_id) REFERENCES files(id)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_fragments_file_id ON fragments(file_id);
+                ",
+            )
+            .map_err(|err| KeplrError::Storage(err.to_string()))
+    }
+
+    pub fn add_file(&self, file: &FileEntry) -> Result<()> {
+        self.conn
+            .execute(
+                "
+                INSERT INTO files (
+                    id, original_name, file_size, file_hash, threshold, total_shards,
+                    kdf_salt, created_at, status
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                ",
+                params![
+                    file.id,
+                    file.original_name,
+                    file.file_size,
+                    file.file_hash,
+                    file.threshold,
+                    file.total_shards,
+                    file.kdf_salt,
+                    file.created_at.to_rfc3339(),
+                    file.status.as_str(),
+                ],
+            )
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+        Ok(())
+    }
+
+    pub fn add_fragment(&self, fragment: &Fragment) -> Result<()> {
+        self.conn
+            .execute(
+                "
+                INSERT INTO fragments (
+                    id, file_id, fragment_index, provider, provider_file_id,
+                    fragment_size, fragment_hash
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                ",
+                params![
+                    fragment.id,
+                    fragment.file_id,
+                    fragment.fragment_index,
+                    fragment.provider,
+                    fragment.provider_file_id,
+                    fragment.fragment_size,
+                    fragment.fragment_hash,
+                ],
+            )
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+        Ok(())
+    }
+
+    pub fn get_file(&self, id: &str) -> Result<FileEntry> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "
+                SELECT id, original_name, file_size, file_hash, threshold, total_shards,
+                       kdf_salt, created_at, status
+                FROM files
+                WHERE id = ?1
+                ",
+            )
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+
+        stmt.query_row(params![id], |row| {
+            let created_at: String = row.get(7)?;
+            let status: String = row.get(8)?;
+            Ok(FileEntry {
+                id: row.get(0)?,
+                original_name: row.get(1)?,
+                file_size: row.get(2)?,
+                file_hash: row.get(3)?,
+                threshold: row.get(4)?,
+                total_shards: row.get(5)?,
+                kdf_salt: row.get(6)?,
+                created_at: chrono::DateTime::parse_from_rfc3339(&created_at)
+                    .map_err(|err| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            7,
+                            rusqlite::types::Type::Text,
+                            Box::new(err),
+                        )
+                    })?
+                    .with_timezone(&chrono::Utc),
+                status: FileStatus::from_str(&status).map_err(|err| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        8,
+                        rusqlite::types::Type::Text,
+                        Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, err)),
+                    )
+                })?,
+            })
+        })
+        .map_err(|err| match err {
+            rusqlite::Error::QueryReturnedNoRows => KeplrError::NotFound(id.to_string()),
+            _ => KeplrError::Storage(err.to_string()),
+        })
+    }
+
+    pub fn get_fragments(&self, file_id: &str) -> Result<Vec<Fragment>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "
+                SELECT id, file_id, fragment_index, provider, provider_file_id,
+                       fragment_size, fragment_hash
+                FROM fragments
+                WHERE file_id = ?1
+                ORDER BY fragment_index ASC
+                ",
+            )
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+
+        let rows = stmt
+            .query_map(params![file_id], |row| {
+                Ok(Fragment {
+                    id: row.get(0)?,
+                    file_id: row.get(1)?,
+                    fragment_index: row.get(2)?,
+                    provider: row.get(3)?,
+                    provider_file_id: row.get(4)?,
+                    fragment_size: row.get(5)?,
+                    fragment_hash: row.get(6)?,
+                })
+            })
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|err| KeplrError::Storage(err.to_string()))
+    }
+
+    pub fn list_files(&self) -> Result<Vec<FileEntry>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "
+                SELECT id, original_name, file_size, file_hash, threshold, total_shards,
+                       kdf_salt, created_at, status
+                FROM files
+                WHERE status = 'active'
+                ORDER BY created_at DESC
+                ",
+            )
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+
+        let rows = stmt
+            .query_map([], |row| {
+                let created_at: String = row.get(7)?;
+                let status: String = row.get(8)?;
+                Ok(FileEntry {
+                    id: row.get(0)?,
+                    original_name: row.get(1)?,
+                    file_size: row.get(2)?,
+                    file_hash: row.get(3)?,
+                    threshold: row.get(4)?,
+                    total_shards: row.get(5)?,
+                    kdf_salt: row.get(6)?,
+                    created_at: chrono::DateTime::parse_from_rfc3339(&created_at)
+                        .map_err(|err| {
+                            rusqlite::Error::FromSqlConversionFailure(
+                                7,
+                                rusqlite::types::Type::Text,
+                                Box::new(err),
+                            )
+                        })?
+                        .with_timezone(&chrono::Utc),
+                    status: FileStatus::from_str(&status).map_err(|err| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            8,
+                            rusqlite::types::Type::Text,
+                            Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, err)),
+                        )
+                    })?,
+                })
+            })
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|err| KeplrError::Storage(err.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tempfile::tempdir;
+
+    use super::Manifest;
+    use crate::error::KeplrError;
+    use crate::models::{FileEntry, FileStatus, Fragment};
+
+    fn sample_file(status: FileStatus) -> FileEntry {
+        FileEntry::new(
+            "archive.tar".to_string(),
+            1024,
+            "hash".to_string(),
+            2,
+            3,
+            "salt".to_string(),
+            status,
+        )
+    }
+
+    fn sample_fragment(file_id: String, index: u8, provider: &str) -> Fragment {
+        Fragment {
+            id: format!("fragment-{index}"),
+            file_id,
+            fragment_index: index,
+            provider: provider.to_string(),
+            provider_file_id: format!("remote-{index}"),
+            fragment_size: 512,
+            fragment_hash: format!("hash-{index}"),
+        }
+    }
+
+    #[test]
+    fn open_creates_db_and_schema() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("manifest.db");
+
+        let manifest = Manifest::open(&db_path).unwrap();
+        let files = manifest.list_files().unwrap();
+
+        assert!(db_path.exists());
+        assert!(files.is_empty());
+    }
+
+    #[test]
+    fn add_and_retrieve_file() {
+        let dir = tempdir().unwrap();
+        let manifest = Manifest::open(&dir.path().join("manifest.db")).unwrap();
+        let file = sample_file(FileStatus::Active);
+
+        manifest.add_file(&file).unwrap();
+        let retrieved = manifest.get_file(&file.id).unwrap();
+
+        assert_eq!(retrieved.id, file.id);
+        assert_eq!(retrieved.original_name, file.original_name);
+        assert_eq!(retrieved.file_hash, file.file_hash);
+    }
+
+    #[test]
+    fn add_and_retrieve_fragments() {
+        let dir = tempdir().unwrap();
+        let manifest = Manifest::open(&dir.path().join("manifest.db")).unwrap();
+        let file = sample_file(FileStatus::Active);
+        manifest.add_file(&file).unwrap();
+
+        let fragment_a = sample_fragment(file.id.clone(), 0, "google_drive");
+        let fragment_b = sample_fragment(file.id.clone(), 1, "dropbox");
+        manifest.add_fragment(&fragment_a).unwrap();
+        manifest.add_fragment(&fragment_b).unwrap();
+
+        let fragments = manifest.get_fragments(&file.id).unwrap();
+
+        assert_eq!(fragments.len(), 2);
+        assert_eq!(fragments[0].provider, "google_drive");
+        assert_eq!(fragments[1].provider, "dropbox");
+    }
+
+    #[test]
+    fn list_returns_only_active_files() {
+        let dir = tempdir().unwrap();
+        let manifest = Manifest::open(&dir.path().join("manifest.db")).unwrap();
+        let active = sample_file(FileStatus::Active);
+        let deleted = sample_file(FileStatus::Deleted);
+
+        manifest.add_file(&active).unwrap();
+        manifest.add_file(&deleted).unwrap();
+
+        let files = manifest.list_files().unwrap();
+
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].id, active.id);
+    }
+
+    #[test]
+    fn get_non_existent_file_returns_not_found() {
+        let dir = tempdir().unwrap();
+        let manifest = Manifest::open(&dir.path().join("manifest.db")).unwrap();
+
+        let err = manifest.get_file("missing").unwrap_err();
+
+        assert!(matches!(err, KeplrError::NotFound(id) if id == "missing"));
+    }
+}
