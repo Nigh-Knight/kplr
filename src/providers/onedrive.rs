@@ -25,7 +25,7 @@ const ONEDRIVE_TOKEN_URL: &str = "https://login.microsoftonline.com/common/oauth
 const ONEDRIVE_API_BASE: &str = "https://graph.microsoft.com/v1.0";
 const ONEDRIVE_SCOPES: [&str; 2] = ["Files.ReadWrite.AppFolder", "offline_access"];
 const SIMPLE_UPLOAD_LIMIT: usize = 4 * 1024 * 1024;
-const UPLOAD_CHUNK_SIZE: usize = 10 * 1024 * 1024;
+const UPLOAD_CHUNK_SIZE: usize = 50 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct OneDriveSecrets {
