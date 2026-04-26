@@ -47,14 +47,21 @@ pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
 
     println!("Downloading fragments...");
     let multi_progress = MultiProgress::new();
-    let progress_style = ProgressStyle::with_template("{spinner:.green} {msg} [{elapsed_precise}]")
+    let progress_style = ProgressStyle::with_template(
+        "{spinner:.green} {msg} [{elapsed_precise}] {bar:40.cyan/blue} {pos}/{len}",
+    )
+    .map_err(|err| KeplrError::Other(err.into()))?;
+    let shard_style = ProgressStyle::with_template("{spinner:.green} {msg} [{elapsed_precise}]")
         .map_err(|err| KeplrError::Other(err.into()))?;
+    let download_progress = multi_progress.add(ProgressBar::new(file_entry.total_shards as u64));
+    download_progress.set_style(progress_style);
+    download_progress.set_message("Downloading shards");
 
     let mut download_set = JoinSet::new();
     for fragment in fragments {
         let provider = load_provider(&fragment.provider).await?;
         let progress = multi_progress.add(ProgressBar::new_spinner());
-        progress.set_style(progress_style.clone());
+        progress.set_style(shard_style.clone());
         progress.set_message(format!(
             "Downloading shard {} from {}",
             fragment.fragment_index + 1,
@@ -77,6 +84,7 @@ pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
     while let Some(result) = download_set.join_next().await {
         match result {
             Ok(Ok((fragment, bytes))) => {
+                download_progress.inc(1);
                 if hashing::hash(&bytes) == fragment.fragment_hash {
                     recovered_fragments.push(bytes);
                 } else {
@@ -91,12 +99,14 @@ pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
                 }
             }
             Ok(Err(err)) => {
+                download_progress.abandon_with_message("Download failed");
                 eprintln!(
                     "{}",
                     format!("Warning: fragment download failed: {err}").yellow()
                 );
             }
             Err(err) => {
+                download_progress.abandon_with_message("Download failed");
                 eprintln!(
                     "{}",
                     format!("Warning: download task failed: {err}").yellow()
@@ -104,6 +114,7 @@ pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
             }
         }
     }
+    download_progress.finish_with_message("Downloaded available shards");
 
     if recovered_fragments.len() < file_entry.threshold as usize {
         return Err(KeplrError::InsufficientFragments {
