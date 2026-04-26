@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -18,6 +19,7 @@ use crate::storage::config::{config_file_path_async, manifest_path_async, Config
 use crate::storage::manifest::Manifest;
 
 pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<()> {
+    let total_start = Instant::now();
     verify_input_file(&file_path).await?;
 
     let metadata = tokio::fs::metadata(&file_path).await?;
@@ -38,29 +40,44 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
         .to_string();
 
     println!("Reading {file_name} ({file_size} bytes)...");
+    let read_start = Instant::now();
     let file_bytes = tokio::fs::read(&file_path).await?;
+    println!("Read complete in {}", format_duration(read_start.elapsed()));
     let file_hash = hashing::hash(&file_bytes);
 
     println!("Compressing...");
+    let compress_start = Instant::now();
     let compressed = compression::compress(&file_bytes)?;
     let compression_ratio = if file_bytes.is_empty() {
         100.0
     } else {
         (compressed.len() as f64 / file_bytes.len() as f64) * 100.0
     };
-    println!("Compression ratio: {:.2}%", compression_ratio);
+    println!(
+        "Compression ratio: {:.2}% ({})",
+        compression_ratio,
+        format_duration(compress_start.elapsed())
+    );
 
     let passphrase = Password::new().with_prompt("Passphrase").interact()?;
     let salt = generate_salt();
     let salt_b64 = STANDARD.encode(salt);
 
     println!("Deriving key...");
+    let derive_start = Instant::now();
     let key = derive_key(&passphrase, &salt)?;
+    println!("Key derived in {}", format_duration(derive_start.elapsed()));
 
     println!("Encrypting...");
+    let encrypt_start = Instant::now();
     let encrypted = Cipher::new(key).encrypt(&compressed)?;
+    println!(
+        "Encryption complete in {}",
+        format_duration(encrypt_start.elapsed())
+    );
 
     println!("Fragmenting...");
+    let fragment_start = Instant::now();
     let fragmenter = Fragmenter::new(threshold, total_shards)?;
     let fragments = fragmenter.fragment(&encrypted)?;
     if fragments.len() != total_shards as usize {
@@ -68,6 +85,10 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
             KeplrError::Crypto("fragment count did not match total shards".to_string()).into(),
         );
     }
+    println!(
+        "Fragmentation complete in {}",
+        format_duration(fragment_start.elapsed())
+    );
 
     let config = Config::load_async(&config_file_path_async().await?).await?;
     if config.providers.len() < total_shards as usize {
@@ -96,6 +117,7 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
             .map_err(|err| KeplrError::Other(err.into()))?;
 
     let file_id = file_entry.id.clone();
+    let upload_start = Instant::now();
     let mut upload_set = JoinSet::new();
     for ((provider_name, fragment_bytes), fragment_index) in active_providers
         .into_iter()
@@ -166,12 +188,22 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
             }
         }
     }
+    println!(
+        "Uploaded {} shards in {}",
+        uploaded_fragments.len(),
+        format_duration(upload_start.elapsed())
+    );
 
     let manifest = Manifest::open(&manifest_db_path)?;
+    let persist_start = Instant::now();
+    manifest.add_file(&file_entry)?;
     for fragment in &uploaded_fragments {
         manifest.add_fragment(fragment)?;
     }
-    manifest.add_file(&file_entry)?;
+    println!(
+        "Manifest updated in {}",
+        format_duration(persist_start.elapsed())
+    );
 
     println!();
     println!("File ID: {}", file_entry.id);
@@ -182,6 +214,7 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
         );
     }
     println!("To recover: keplr recover {}", file_entry.id);
+    println!("Total time: {}", format_duration(total_start.elapsed()));
 
     Ok(())
 }
@@ -198,4 +231,14 @@ async fn verify_input_file(file_path: &Path) -> Result<()> {
         .into());
     }
     Ok(())
+}
+
+fn format_duration(duration: Duration) -> String {
+    if duration.as_secs() >= 60 {
+        format!("{:.1}m", duration.as_secs_f64() / 60.0)
+    } else if duration.as_secs_f64() >= 1.0 {
+        format!("{:.1}s", duration.as_secs_f64())
+    } else {
+        format!("{}ms", duration.as_millis())
+    }
 }
