@@ -91,6 +91,8 @@ impl GoogleDriveProvider {
         let (auth_url, _csrf_token) = oauth_client
             .authorize_url(CsrfToken::new_random)
             .add_scope(Scope::new(GOOGLE_SCOPE.to_string()))
+            .add_extra_param("access_type", "offline")
+            .add_extra_param("prompt", "consent")
             .url();
 
         let callback_listener = OAuthCallbackListener::bind("google_drive").await?;
