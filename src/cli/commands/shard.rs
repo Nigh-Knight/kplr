@@ -6,6 +6,7 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use dialoguer::Password;
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use sharks::Sharks;
+use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
 use crate::crypto::compression;
@@ -115,8 +116,10 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
         "{spinner:.green} {msg} [{elapsed_precise}] {bar:40.cyan/blue} {pos}/{len}",
     )
     .map_err(|err| KeplrError::Other(err.into()))?;
-    let shard_style = ProgressStyle::with_template("{spinner:.green} {msg} [{elapsed_precise}]")
-        .map_err(|err| KeplrError::Other(err.into()))?;
+    let shard_style = ProgressStyle::with_template(
+        "{spinner:.green} {msg} [{elapsed_precise}] {wide_bar:.cyan/blue} {percent:>3}%",
+    )
+    .map_err(|err| KeplrError::Other(err.into()))?;
     let upload_progress = multi_progress.add(ProgressBar::new(total_shards as u64));
     upload_progress.set_style(upload_style);
     upload_progress.set_message("Uploading shards");
@@ -134,7 +137,7 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
         let fragment_bytes = Vec::from(&share);
         let upload_file_name = file_name.clone();
         let upload_file_id = file_id.clone();
-        let progress = multi_progress.add(ProgressBar::new_spinner());
+        let progress = multi_progress.add(ProgressBar::new(fragment_bytes.len() as u64));
         progress.set_style(shard_style.clone());
         progress.set_message(format!(
             "Uploading shard {} to {}",
@@ -142,15 +145,26 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
             provider_name
         ));
         progress.enable_steady_tick(Duration::from_millis(100));
+        let progress_for_updates = progress.clone();
+        let (progress_tx, mut progress_rx) = mpsc::unbounded_channel();
 
         upload_set.spawn(async move {
+            let progress_task = tokio::spawn(async move {
+                while let Some(uploaded_bytes) = progress_rx.recv().await {
+                    progress_for_updates.set_position(uploaded_bytes);
+                }
+            });
             let provider = load_provider(&provider_name).await?;
             let provider_file_id = provider
                 .upload(
                     &format!("{upload_file_name}.part{fragment_index}"),
                     &fragment_bytes,
+                    Some(progress_tx),
                 )
                 .await?;
+            progress_task
+                .await
+                .map_err(|err| KeplrError::Other(anyhow::Error::new(err)))?;
             progress.finish_with_message(format!(
                 "Uploaded shard {} to {}",
                 fragment_index + 1,

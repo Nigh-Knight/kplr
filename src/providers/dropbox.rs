@@ -12,6 +12,7 @@ use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 use reqwest::{Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use tokio::sync::mpsc::UnboundedSender;
 
 use crate::error::{KeplrError, Result};
 use crate::providers::{CloudProvider, OAuthCallbackListener, Quota};
@@ -325,13 +326,21 @@ impl CloudProvider for DropboxProvider {
         "dropbox"
     }
 
-    async fn upload(&self, file_name: &str, data: &[u8]) -> Result<String> {
+    async fn upload(
+        &self,
+        file_name: &str,
+        data: &[u8],
+        progress: Option<UnboundedSender<u64>>,
+    ) -> Result<String> {
         let response = self.upload_with_retry(file_name, data).await?;
         if !response.status().is_success() {
             return Err(Self::provider_error(format!(
                 "upload failed with status {}",
                 response.status()
             )));
+        }
+        if let Some(progress) = progress {
+            let _ = progress.send(data.len() as u64);
         }
 
         let json = response

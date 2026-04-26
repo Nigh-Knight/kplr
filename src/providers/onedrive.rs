@@ -12,6 +12,7 @@ use reqwest::header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE
 use reqwest::{Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use tokio::sync::mpsc::UnboundedSender;
 
 use crate::error::{KeplrError, Result};
 use crate::providers::{CloudProvider, OAuthCallbackListener, Quota};
@@ -24,7 +25,7 @@ const ONEDRIVE_TOKEN_URL: &str = "https://login.microsoftonline.com/common/oauth
 const ONEDRIVE_API_BASE: &str = "https://graph.microsoft.com/v1.0";
 const ONEDRIVE_SCOPES: [&str; 2] = ["Files.ReadWrite.AppFolder", "offline_access"];
 const SIMPLE_UPLOAD_LIMIT: usize = 4 * 1024 * 1024;
-const UPLOAD_CHUNK_SIZE: usize = 320 * 1024;
+const UPLOAD_CHUNK_SIZE: usize = 10 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct OneDriveSecrets {
@@ -313,7 +314,12 @@ impl OneDriveProvider {
             .ok_or_else(|| Self::provider_error("missing uploadUrl".to_string()))
     }
 
-    async fn upload_large_file(&self, file_name: &str, data: &[u8]) -> Result<String> {
+    async fn upload_large_file(
+        &self,
+        file_name: &str,
+        data: &[u8],
+        progress: Option<UnboundedSender<u64>>,
+    ) -> Result<String> {
         let upload_url = self.create_upload_session(file_name).await?;
         let total = data.len();
         let mut start = 0usize;
@@ -351,6 +357,9 @@ impl OneDriveProvider {
 
             final_response = Some(response);
             start = end;
+            if let Some(progress) = progress.as_ref() {
+                let _ = progress.send(start as u64);
+            }
         }
 
         let response = final_response.ok_or_else(|| {
@@ -408,7 +417,12 @@ impl CloudProvider for OneDriveProvider {
         "onedrive"
     }
 
-    async fn upload(&self, file_name: &str, data: &[u8]) -> Result<String> {
+    async fn upload(
+        &self,
+        file_name: &str,
+        data: &[u8],
+        progress: Option<UnboundedSender<u64>>,
+    ) -> Result<String> {
         if data.len() <= SIMPLE_UPLOAD_LIMIT {
             let response = self
                 .put_with_retry(
@@ -434,10 +448,15 @@ impl CloudProvider for OneDriveProvider {
                 .map(str::to_string)
                 .ok_or_else(|| {
                     Self::provider_error("missing file id in upload response".to_string())
+                })
+                .inspect(|_| {
+                    if let Some(progress) = progress.as_ref() {
+                        let _ = progress.send(data.len() as u64);
+                    }
                 });
         }
 
-        self.upload_large_file(file_name, data).await
+        self.upload_large_file(file_name, data, progress).await
     }
 
     async fn download(&self, file_id: &str) -> Result<Vec<u8>> {
