@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use dialoguer::Password;
-use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
+use indicatif::{ProgressBar, ProgressStyle};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt;
 use tokio::sync::mpsc;
@@ -26,6 +26,10 @@ use crate::storage::manifest::Manifest;
 enum ProcessOutcome {
     Completed(String),
     Skipped(String),
+}
+
+struct FileResult {
+    outcome: ProcessOutcome,
 }
 
 pub async fn run(
@@ -58,10 +62,17 @@ pub async fn run(
     let active_providers = config.providers[..total_shards as usize].to_vec();
     let manifest_db_path = manifest_path_async().await?;
     let passphrase = Password::new().with_prompt("Passphrase").interact()?;
+    let progress = ProgressBar::new(files.len() as u64);
+    progress.set_style(
+        ProgressStyle::with_template("{spinner:.green} [{pos}/{len}] {msg}")
+            .map_err(|err| KeplrError::Other(err.into()))?,
+    );
+    progress.enable_steady_tick(Duration::from_millis(100));
 
     let mut failures = 0usize;
+    let mut results = Vec::new();
     for file_path in files {
-        println!();
+        progress.set_message(format!("Preparing {}", file_path.display()));
         match process_file(
             &file_path,
             &passphrase,
@@ -72,24 +83,54 @@ pub async fn run(
             chunk_size,
             &active_providers,
             &manifest_db_path,
+            &progress,
         )
         .await
         {
             Ok(ProcessOutcome::Completed(file_id)) => {
-                println!("Completed {} -> {}", file_path.display(), file_id)
+                results.push(FileResult {
+                    outcome: ProcessOutcome::Completed(file_id),
+                });
             }
             Ok(ProcessOutcome::Skipped(existing_file_id)) => {
-                println!(
-                    "Skipped duplicate {} -> {}",
-                    file_path.display(),
-                    existing_file_id
-                )
+                results.push(FileResult {
+                    outcome: ProcessOutcome::Skipped(existing_file_id),
+                });
             }
             Err(err) => {
                 failures += 1;
-                eprintln!("Failed to shard {}: {}", file_path.display(), err);
+                progress.println(format!("Failed to shard {}: {}", file_path.display(), err));
             }
         }
+        progress.inc(1);
+    }
+
+    progress.finish_with_message("Sharding complete");
+
+    let mut completed = 0usize;
+    let mut skipped = 0usize;
+    let mut ids = Vec::new();
+    for result in results {
+        match result.outcome {
+            ProcessOutcome::Completed(file_id) => {
+                completed += 1;
+                ids.push(file_id);
+            }
+            ProcessOutcome::Skipped(existing_file_id) => {
+                skipped += 1;
+                ids.push(existing_file_id);
+            }
+        }
+    }
+
+    if completed > 0 || skipped > 0 {
+        println!(
+            "Shard summary: completed={}, skipped={}, failed={}, ids={}",
+            completed,
+            skipped,
+            failures,
+            ids.join(",")
+        );
     }
 
     if failures > 0 {
@@ -110,6 +151,7 @@ async fn process_file(
     chunk_size: usize,
     active_providers: &[String],
     manifest_db_path: &Path,
+    progress: &ProgressBar,
 ) -> Result<ProcessOutcome> {
     let total_start = Instant::now();
     verify_input_file(file_path).await?;
@@ -130,10 +172,8 @@ async fn process_file(
         .ok_or_else(|| KeplrError::Config("invalid file name".to_string()))?
         .to_string();
 
-    println!("Hashing {file_name} ({file_size} bytes)...");
-    let hash_start = Instant::now();
+    progress.set_message(format!("Hashing {file_name}"));
     let file_hash = hash_file(file_path).await?;
-    println!("Hash complete in {}", format_duration(hash_start.elapsed()));
 
     if let Some(existing) =
         Manifest::open(manifest_db_path)?.find_active_file_by_hash(&file_hash)?
@@ -144,12 +184,10 @@ async fn process_file(
     let salt = generate_salt();
     let salt_b64 = STANDARD.encode(salt);
 
-    println!("Deriving key...");
-    let derive_start = Instant::now();
+    progress.set_message(format!("Deriving key for {file_name}"));
     let key = derive_key(passphrase, &salt)?;
     let cipher = Cipher::new(key);
     let fragmenter = Fragmenter::new(threshold, total_shards)?;
-    println!("Key derived in {}", format_duration(derive_start.elapsed()));
 
     let file_entry = FileEntry::new(
         file_name.clone(),
@@ -178,58 +216,41 @@ async fn process_file(
             file.read_exact(&mut chunk).await?;
         }
 
-        println!(
-            "Processing chunk {}/{} for {}...",
+        progress.set_message(format!(
+            "Processing {} chunk {}/{}",
+            file_name,
             chunk_index + 1,
-            chunk_count,
-            file_name
-        );
+            chunk_count
+        ));
 
-        let compress_start = Instant::now();
         let compressed = compression::compress(&chunk)?;
-        println!(
-            "Compressed chunk {}/{} in {}",
-            chunk_index + 1,
-            chunk_count,
-            format_duration(compress_start.elapsed())
-        );
 
-        let encrypt_start = Instant::now();
         let encrypted = cipher.encrypt(&compressed)?;
-        println!(
-            "Encrypted chunk {}/{} in {}",
-            chunk_index + 1,
-            chunk_count,
-            format_duration(encrypt_start.elapsed())
-        );
 
-        let fragments = upload_chunk(
+        upload_chunk(
             &file_name,
             &file_entry.id,
             chunk_index as u32,
             active_providers,
             fragmenter.fragment(&encrypted)?,
             manifest_db_path,
+            progress,
+            chunk_count,
         )
         .await?;
-
-        println!(
-            "Uploaded {} fragments for chunk {}/{}",
-            fragments.len(),
-            chunk_index + 1,
-            chunk_count
-        );
     }
 
     Manifest::open(manifest_db_path)?.update_file_status(&file_entry.id, FileStatus::Active)?;
 
     if delete_after_upload {
         tokio::fs::remove_file(file_path).await?;
-        println!("Deleted local source {}", file_path.display());
     }
 
-    println!("File ID: {}", file_entry.id);
-    println!("Total time: {}", format_duration(total_start.elapsed()));
+    progress.set_message(format!(
+        "Completed {} in {}",
+        file_name,
+        format_duration(total_start.elapsed())
+    ));
 
     Ok(ProcessOutcome::Completed(file_entry.id))
 }
@@ -241,21 +262,15 @@ async fn upload_chunk(
     active_providers: &[String],
     fragment_bytes: Vec<Vec<u8>>,
     manifest_db_path: &Path,
+    progress: &ProgressBar,
+    chunk_count: u64,
 ) -> Result<Vec<Fragment>> {
-    let multi_progress = MultiProgress::new();
-    let upload_style = ProgressStyle::with_template(
-        "{spinner:.green} {msg} [{elapsed_precise}] {bar:40.cyan/blue} {pos}/{len}",
-    )
-    .map_err(|err| KeplrError::Other(err.into()))?;
-    let shard_style = ProgressStyle::with_template(
-        "{spinner:.green} {msg} [{elapsed_precise}] {wide_bar:.cyan/blue} {percent:>3}%",
-    )
-    .map_err(|err| KeplrError::Other(err.into()))?;
-
-    let upload_progress = multi_progress.add(ProgressBar::new(active_providers.len() as u64));
-    upload_progress.set_style(upload_style);
-    upload_progress.set_message(format!("Uploading chunk {}", chunk_index + 1));
-    upload_progress.enable_steady_tick(Duration::from_millis(100));
+    progress.set_message(format!(
+        "Uploading {} chunk {}/{}",
+        file_name,
+        chunk_index + 1,
+        chunk_count
+    ));
 
     let mut upload_set = JoinSet::new();
     for ((provider_name, bytes), fragment_index) in active_providers
@@ -269,24 +284,11 @@ async fn upload_chunk(
             chunk_index, fragment_index
         );
         let upload_file_id = file_id.to_string();
-        let progress = multi_progress.add(ProgressBar::new(bytes.len() as u64));
-        progress.set_style(shard_style.clone());
-        progress.set_message(format!(
-            "Uploading chunk {} shard {} to {}",
-            chunk_index + 1,
-            fragment_index + 1,
-            provider_name
-        ));
-        progress.enable_steady_tick(Duration::from_millis(100));
-        let progress_for_updates = progress.clone();
         let (progress_tx, mut progress_rx) = mpsc::unbounded_channel();
 
         upload_set.spawn(async move {
-            let progress_task = tokio::spawn(async move {
-                while let Some(uploaded_bytes) = progress_rx.recv().await {
-                    progress_for_updates.set_position(uploaded_bytes);
-                }
-            });
+            let progress_task =
+                tokio::spawn(async move { while progress_rx.recv().await.is_some() {} });
 
             let provider = load_provider(&provider_name).await?;
             let provider_file_id = provider
@@ -296,12 +298,6 @@ async fn upload_chunk(
             progress_task
                 .await
                 .map_err(|err| KeplrError::Other(anyhow::Error::new(err)))?;
-            progress.finish_with_message(format!(
-                "Uploaded chunk {} shard {} to {}",
-                chunk_index + 1,
-                fragment_index + 1,
-                provider_name
-            ));
 
             Ok::<_, KeplrError>(Fragment {
                 id: uuid::Uuid::new_v4().to_string(),
@@ -320,23 +316,19 @@ async fn upload_chunk(
     while let Some(result) = upload_set.join_next().await {
         match result {
             Ok(Ok(fragment)) => {
-                upload_progress.inc(1);
                 Manifest::open(manifest_db_path)?.add_fragment(&fragment)?;
                 uploaded_fragments.push(fragment);
             }
             Ok(Err(err)) => {
-                upload_progress.abandon_with_message("Upload failed");
                 return Err(err.into());
             }
             Err(err) => {
-                upload_progress.abandon_with_message("Upload failed");
                 return Err(KeplrError::Other(anyhow::Error::new(err)).into());
             }
         }
     }
 
     uploaded_fragments.sort_by_key(|fragment| fragment.fragment_index);
-    upload_progress.finish_with_message(format!("Uploaded chunk {}", chunk_index + 1));
     Ok(uploaded_fragments)
 }
 
