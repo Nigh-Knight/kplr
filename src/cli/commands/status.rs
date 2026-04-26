@@ -4,11 +4,11 @@ use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use tokio::task::JoinSet;
 
 use crate::providers::load_provider;
-use crate::storage::config::{config_file_path, Config};
+use crate::storage::config::{config_file_path_async, manifest_path_async, Config};
 use crate::storage::manifest::Manifest;
 
 pub async fn run() -> Result<()> {
-    let config = Config::load(&config_file_path()?)?;
+    let config = Config::load_async(&config_file_path_async().await?).await?;
     let multi_progress = MultiProgress::new();
     let spinner_style =
         ProgressStyle::with_template("{spinner:.green} {msg}").map_err(anyhow::Error::from)?;
@@ -21,7 +21,7 @@ pub async fn run() -> Result<()> {
         progress.enable_steady_tick(std::time::Duration::from_millis(100));
 
         check_set.spawn(async move {
-            let fragment_count = Manifest::open(&crate::storage::config::manifest_path()?)?
+            let fragment_count = Manifest::open(&manifest_path_async().await?)?
                 .count_fragments_for_provider(&provider_name)?;
 
             match load_provider(&provider_name).await {

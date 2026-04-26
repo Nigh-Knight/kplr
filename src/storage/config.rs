@@ -49,6 +49,34 @@ impl Config {
             toml::to_string_pretty(self).map_err(|err| KeplrError::Config(err.to_string()))?;
         fs::write(path, data).map_err(|err| KeplrError::Config(err.to_string()))
     }
+
+    pub async fn load_async(path: &Path) -> Result<Self> {
+        if !tokio::fs::try_exists(path)
+            .await
+            .map_err(|err| KeplrError::Config(err.to_string()))?
+        {
+            return Ok(Self::default());
+        }
+
+        let data = tokio::fs::read_to_string(path)
+            .await
+            .map_err(|err| KeplrError::Config(err.to_string()))?;
+        toml::from_str(&data).map_err(|err| KeplrError::Config(err.to_string()))
+    }
+
+    pub async fn save_async(&self, path: &Path) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .map_err(|err| KeplrError::Config(err.to_string()))?;
+        }
+
+        let data =
+            toml::to_string_pretty(self).map_err(|err| KeplrError::Config(err.to_string()))?;
+        tokio::fs::write(path, data)
+            .await
+            .map_err(|err| KeplrError::Config(err.to_string()))
+    }
 }
 
 pub fn config_dir() -> Result<PathBuf> {
@@ -65,6 +93,24 @@ pub fn config_file_path() -> Result<PathBuf> {
 
 pub fn manifest_path() -> Result<PathBuf> {
     Ok(config_dir()?.join("manifest.db"))
+}
+
+pub async fn config_dir_async() -> Result<PathBuf> {
+    let base = dirs::config_dir()
+        .ok_or_else(|| KeplrError::Config("unable to determine config directory".to_string()))?;
+    let path = base.join("keplr");
+    tokio::fs::create_dir_all(&path)
+        .await
+        .map_err(|err| KeplrError::Config(err.to_string()))?;
+    Ok(path)
+}
+
+pub async fn config_file_path_async() -> Result<PathBuf> {
+    Ok(config_dir_async().await?.join("config.toml"))
+}
+
+pub async fn manifest_path_async() -> Result<PathBuf> {
+    Ok(config_dir_async().await?.join("manifest.db"))
 }
 
 #[cfg(test)]

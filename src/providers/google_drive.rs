@@ -18,7 +18,7 @@ use url::Url;
 
 use crate::error::{KeplrError, Result};
 use crate::providers::{CloudProvider, Quota};
-use crate::storage::secrets::{load_secret, save_secret};
+use crate::storage::secrets::{load_secret_async, save_secret_async};
 
 const GOOGLE_SECRET_FILE: &str = "google.json";
 const GOOGLE_REDIRECT_URI: &str = "http://localhost:8080/callback";
@@ -47,7 +47,7 @@ pub struct GoogleDriveProvider {
 
 impl GoogleDriveProvider {
     pub async fn new() -> Result<Self> {
-        let secrets: GoogleSecrets = load_secret(GOOGLE_SECRET_FILE)?;
+        let secrets: GoogleSecrets = load_secret_async(GOOGLE_SECRET_FILE).await?;
         let provider = Self {
             access_token: Mutex::new(secrets.access_token.unwrap_or_default()),
             refresh_token: Mutex::new(secrets.refresh_token),
@@ -65,12 +65,14 @@ impl GoogleDriveProvider {
             *token = access_token;
         }
 
-        provider.save_secrets()?;
+        provider.save_secrets().await?;
         Ok(provider)
     }
 
     pub async fn authenticate() -> Result<Self> {
-        let existing = load_secret::<GoogleSecrets>(GOOGLE_SECRET_FILE).ok();
+        let existing = load_secret_async::<GoogleSecrets>(GOOGLE_SECRET_FILE)
+            .await
+            .ok();
         let (client_id, client_secret) = match existing {
             Some(secrets) => (secrets.client_id, secrets.client_secret),
             None => {
@@ -116,7 +118,7 @@ impl GoogleDriveProvider {
             refresh_token,
             access_token: Some(token_response.access_token().secret().to_string()),
         };
-        save_secret(GOOGLE_SECRET_FILE, &secrets)?;
+        save_secret_async(GOOGLE_SECRET_FILE, &secrets).await?;
 
         Self::new().await
     }
@@ -167,11 +169,11 @@ impl GoogleDriveProvider {
             *refresh = new_refresh_token;
         }
 
-        self.save_secrets()?;
+        self.save_secrets().await?;
         Ok(access_token)
     }
 
-    fn save_secrets(&self) -> Result<()> {
+    async fn save_secrets(&self) -> Result<()> {
         let secrets = GoogleSecrets {
             client_id: self.client_id.clone(),
             client_secret: self.client_secret.clone(),
@@ -187,7 +189,7 @@ impl GoogleDriveProvider {
                     .clone(),
             ),
         };
-        save_secret(GOOGLE_SECRET_FILE, &secrets)
+        save_secret_async(GOOGLE_SECRET_FILE, &secrets).await
     }
 
     async fn get_json_with_retry(&self, url: &str) -> Result<Value> {

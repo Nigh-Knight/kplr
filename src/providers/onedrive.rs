@@ -18,7 +18,7 @@ use url::Url;
 
 use crate::error::{KeplrError, Result};
 use crate::providers::{CloudProvider, Quota};
-use crate::storage::secrets::{load_secret, save_secret};
+use crate::storage::secrets::{load_secret_async, save_secret_async};
 
 const ONEDRIVE_SECRET_FILE: &str = "onedrive.json";
 const ONEDRIVE_REDIRECT_URI: &str = "http://localhost:8080/callback";
@@ -45,7 +45,7 @@ pub struct OneDriveProvider {
 
 impl OneDriveProvider {
     pub async fn new() -> Result<Self> {
-        let secrets: OneDriveSecrets = load_secret(ONEDRIVE_SECRET_FILE)?;
+        let secrets: OneDriveSecrets = load_secret_async(ONEDRIVE_SECRET_FILE).await?;
         let provider = Self {
             access_token: Mutex::new(secrets.access_token.unwrap_or_default()),
             refresh_token: Mutex::new(secrets.refresh_token),
@@ -62,12 +62,13 @@ impl OneDriveProvider {
             *token = access_token;
         }
 
-        provider.save_secrets()?;
+        provider.save_secrets().await?;
         Ok(provider)
     }
 
     pub async fn authenticate() -> Result<Self> {
-        let client_id = load_secret::<OneDriveSecrets>(ONEDRIVE_SECRET_FILE)
+        let client_id = load_secret_async::<OneDriveSecrets>(ONEDRIVE_SECRET_FILE)
+            .await
             .map(|secrets| secrets.client_id)
             .or_else(|_| {
                 std::env::var("KEPLR_ONEDRIVE_CLIENT_ID").map_err(|_| KeplrError::AuthFailed {
@@ -109,7 +110,7 @@ impl OneDriveProvider {
             refresh_token,
             access_token: Some(token_response.access_token().secret().to_string()),
         };
-        save_secret(ONEDRIVE_SECRET_FILE, &secrets)?;
+        save_secret_async(ONEDRIVE_SECRET_FILE, &secrets).await?;
 
         Self::new().await
     }
@@ -165,11 +166,11 @@ impl OneDriveProvider {
             *refresh = new_refresh_token;
         }
 
-        self.save_secrets()?;
+        self.save_secrets().await?;
         Ok(access_token)
     }
 
-    fn save_secrets(&self) -> Result<()> {
+    async fn save_secrets(&self) -> Result<()> {
         let secrets = OneDriveSecrets {
             client_id: self.client_id.clone(),
             refresh_token: self
@@ -184,7 +185,7 @@ impl OneDriveProvider {
                     .clone(),
             ),
         };
-        save_secret(ONEDRIVE_SECRET_FILE, &secrets)
+        save_secret_async(ONEDRIVE_SECRET_FILE, &secrets).await
     }
 
     async fn get_with_retry(&self, url: &str) -> Result<Response> {

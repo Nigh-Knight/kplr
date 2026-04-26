@@ -14,11 +14,11 @@ use crate::crypto::hashing;
 use crate::crypto::key_derivation::derive_key;
 use crate::error::KeplrError;
 use crate::providers::load_provider;
-use crate::storage::config::manifest_path;
+use crate::storage::config::manifest_path_async;
 use crate::storage::manifest::Manifest;
 
 pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
-    let manifest_db_path = manifest_path()?;
+    let manifest_db_path = manifest_path_async().await?;
     let (file_entry, fragments) = {
         let manifest = Manifest::open(&manifest_db_path)?;
         let file_entry = manifest.get_file(&file_id)?;

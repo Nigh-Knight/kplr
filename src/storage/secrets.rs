@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use serde::{de::DeserializeOwned, Serialize};
 
 use crate::error::{KeplrError, Result};
-use crate::storage::config::config_dir;
+use crate::storage::config::{config_dir, config_dir_async};
 
 pub fn secrets_dir() -> Result<PathBuf> {
     let path = config_dir()?.join("secrets");
@@ -27,4 +27,33 @@ pub fn save_secret<T: Serialize>(name: &str, value: &T) -> Result<()> {
     let data =
         serde_json::to_string_pretty(value).map_err(|err| KeplrError::Storage(err.to_string()))?;
     fs::write(path, data).map_err(|err| KeplrError::Storage(err.to_string()))
+}
+
+pub async fn secrets_dir_async() -> Result<PathBuf> {
+    let path = config_dir_async().await?.join("secrets");
+    tokio::fs::create_dir_all(&path)
+        .await
+        .map_err(|err| KeplrError::Storage(err.to_string()))?;
+    Ok(path)
+}
+
+pub async fn secret_file_path_async(name: &str) -> Result<PathBuf> {
+    Ok(secrets_dir_async().await?.join(name))
+}
+
+pub async fn load_secret_async<T: DeserializeOwned>(name: &str) -> Result<T> {
+    let path = secret_file_path_async(name).await?;
+    let data = tokio::fs::read_to_string(path)
+        .await
+        .map_err(|err| KeplrError::Storage(err.to_string()))?;
+    serde_json::from_str(&data).map_err(|err| KeplrError::Storage(err.to_string()))
+}
+
+pub async fn save_secret_async<T: Serialize>(name: &str, value: &T) -> Result<()> {
+    let path = secret_file_path_async(name).await?;
+    let data =
+        serde_json::to_string_pretty(value).map_err(|err| KeplrError::Storage(err.to_string()))?;
+    tokio::fs::write(path, data)
+        .await
+        .map_err(|err| KeplrError::Storage(err.to_string()))
 }

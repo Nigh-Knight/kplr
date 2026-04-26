@@ -14,7 +14,7 @@ use crate::crypto::key_derivation::{derive_key, generate_salt};
 use crate::error::KeplrError;
 use crate::models::{FileEntry, FileStatus, Fragment};
 use crate::providers::load_provider;
-use crate::storage::config::{config_file_path, manifest_path, Config};
+use crate::storage::config::{config_file_path_async, manifest_path_async, Config};
 use crate::storage::manifest::Manifest;
 
 pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<()> {
@@ -69,7 +69,7 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
         );
     }
 
-    let config = Config::load(&config_file_path()?)?;
+    let config = Config::load_async(&config_file_path_async().await?).await?;
     if config.providers.len() < total_shards as usize {
         return Err(KeplrError::Config(format!(
             "not enough configured providers: have {}, need {}",
@@ -139,7 +139,7 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
         });
     }
 
-    let manifest_db_path = manifest_path()?;
+    let manifest_db_path = manifest_path_async().await?;
     let mut uploaded_fragments = Vec::new();
     while let Some(result) = upload_set.join_next().await {
         match result {

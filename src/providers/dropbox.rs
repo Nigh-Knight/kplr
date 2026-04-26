@@ -18,7 +18,7 @@ use url::Url;
 
 use crate::error::{KeplrError, Result};
 use crate::providers::{CloudProvider, Quota};
-use crate::storage::secrets::{load_secret, save_secret};
+use crate::storage::secrets::{load_secret_async, save_secret_async};
 
 const DROPBOX_SECRET_FILE: &str = "dropbox.json";
 const DROPBOX_REDIRECT_URI: &str = "http://localhost:8080/callback";
@@ -45,7 +45,7 @@ pub struct DropboxProvider {
 
 impl DropboxProvider {
     pub async fn new() -> Result<Self> {
-        let secrets: DropboxSecrets = load_secret(DROPBOX_SECRET_FILE)?;
+        let secrets: DropboxSecrets = load_secret_async(DROPBOX_SECRET_FILE).await?;
         let provider = Self {
             access_token: Mutex::new(secrets.access_token.unwrap_or_default()),
             refresh_token: Mutex::new(secrets.refresh_token),
@@ -63,12 +63,14 @@ impl DropboxProvider {
             *token = access_token;
         }
 
-        provider.save_secrets()?;
+        provider.save_secrets().await?;
         Ok(provider)
     }
 
     pub async fn authenticate() -> Result<Self> {
-        let existing = load_secret::<DropboxSecrets>(DROPBOX_SECRET_FILE).ok();
+        let existing = load_secret_async::<DropboxSecrets>(DROPBOX_SECRET_FILE)
+            .await
+            .ok();
         let (app_key, app_secret) = match existing {
             Some(secrets) => (secrets.app_key, secrets.app_secret),
             None => {
@@ -116,7 +118,7 @@ impl DropboxProvider {
             refresh_token,
             access_token: Some(token_response.access_token().secret().to_string()),
         };
-        save_secret(DROPBOX_SECRET_FILE, &secrets)?;
+        save_secret_async(DROPBOX_SECRET_FILE, &secrets).await?;
 
         Self::new().await
     }
@@ -167,11 +169,11 @@ impl DropboxProvider {
             *refresh = new_refresh_token;
         }
 
-        self.save_secrets()?;
+        self.save_secrets().await?;
         Ok(access_token)
     }
 
-    fn save_secrets(&self) -> Result<()> {
+    async fn save_secrets(&self) -> Result<()> {
         let secrets = DropboxSecrets {
             app_key: self.app_key.clone(),
             app_secret: self.app_secret.clone(),
@@ -187,7 +189,7 @@ impl DropboxProvider {
                     .clone(),
             ),
         };
-        save_secret(DROPBOX_SECRET_FILE, &secrets)
+        save_secret_async(DROPBOX_SECRET_FILE, &secrets).await
     }
 
     async fn post_json_with_retry(&self, url: &str, body: Value) -> Result<Response> {

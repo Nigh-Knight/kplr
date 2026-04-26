@@ -5,12 +5,14 @@ use dialoguer::{Confirm, Password};
 use crate::providers::dropbox::DropboxProvider;
 use crate::providers::google_drive::GoogleDriveProvider;
 use crate::providers::onedrive::OneDriveProvider;
-use crate::storage::config::{config_dir, config_file_path, Config};
+use crate::storage::config::{
+    config_dir_async, config_file_path_async, manifest_path_async, Config,
+};
 use crate::storage::manifest::Manifest;
 
 pub async fn run() -> Result<()> {
-    let config_path = config_file_path()?;
-    if config_path.exists() {
+    let config_path = config_file_path_async().await?;
+    if tokio::fs::try_exists(&config_path).await? {
         let reinitialize = Confirm::new()
             .with_prompt("Reinitialize? This will not delete existing backups.")
             .default(false)
@@ -90,9 +92,9 @@ pub async fn run() -> Result<()> {
         providers: authenticated_providers,
         ..Config::default()
     };
-    config.save(&config_path)?;
+    config.save_async(&config_path).await?;
 
-    let manifest_path = crate::storage::config::manifest_path()?;
+    let manifest_path = manifest_path_async().await?;
     Manifest::open(&manifest_path)?;
 
     println!();
@@ -102,7 +104,7 @@ pub async fn run() -> Result<()> {
         "Default sharding: {}-of-{}",
         config.default_threshold, config.default_total_shards
     );
-    println!("Config location: {}", config_dir()?.display());
+    println!("Config location: {}", config_dir_async().await?.display());
     println!();
     println!("Try: keplr shard <yourfile>");
 
