@@ -104,9 +104,11 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
         threshold,
         total_shards,
         salt_b64,
-        FileStatus::Active,
+        FileStatus::Uploading,
     );
     let active_providers = config.providers[..total_shards as usize].to_vec();
+    let manifest_db_path = manifest_path_async().await?;
+    Manifest::open(&manifest_db_path)?.add_file(&file_entry)?;
 
     let multi_progress = MultiProgress::new();
     let upload_style = ProgressStyle::with_template(
@@ -172,6 +174,7 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
         match result {
             Ok(Ok(fragment)) => {
                 upload_progress.inc(1);
+                Manifest::open(&manifest_db_path)?.add_fragment(&fragment)?;
                 uploaded_fragments.push(fragment);
             }
             Ok(Err(err)) => {
@@ -197,13 +200,8 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
         format_duration(upload_start.elapsed())
     );
 
-    let manifest_db_path = manifest_path_async().await?;
-    let manifest = Manifest::open(&manifest_db_path)?;
     let persist_start = Instant::now();
-    manifest.add_file(&file_entry)?;
-    for fragment in &uploaded_fragments {
-        manifest.add_fragment(fragment)?;
-    }
+    Manifest::open(&manifest_db_path)?.update_file_status(&file_entry.id, FileStatus::Active)?;
     println!(
         "Manifest updated in {}",
         format_duration(persist_start.elapsed())

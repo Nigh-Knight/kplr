@@ -99,6 +99,26 @@ impl Manifest {
         Ok(())
     }
 
+    pub fn update_file_status(&self, file_id: &str, status: FileStatus) -> Result<()> {
+        let updated = self
+            .conn
+            .execute(
+                "
+                UPDATE files
+                SET status = ?1
+                WHERE id = ?2
+                ",
+                params![status.as_str(), file_id],
+            )
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+
+        if updated == 0 {
+            return Err(KeplrError::NotFound(file_id.to_string()));
+        }
+
+        Ok(())
+    }
+
     pub fn get_file(&self, id: &str) -> Result<FileEntry> {
         let mut stmt = self
             .conn
@@ -377,15 +397,32 @@ mod tests {
         let dir = tempdir().unwrap();
         let manifest = Manifest::open(&dir.path().join("manifest.db")).unwrap();
         let active = sample_file(FileStatus::Active);
+        let uploading = sample_file(FileStatus::Uploading);
         let deleted = sample_file(FileStatus::Deleted);
 
         manifest.add_file(&active).unwrap();
+        manifest.add_file(&uploading).unwrap();
         manifest.add_file(&deleted).unwrap();
 
         let files = manifest.list_files().unwrap();
 
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].id, active.id);
+    }
+
+    #[test]
+    fn update_file_status_changes_stored_value() {
+        let dir = tempdir().unwrap();
+        let manifest = Manifest::open(&dir.path().join("manifest.db")).unwrap();
+        let file = sample_file(FileStatus::Uploading);
+        manifest.add_file(&file).unwrap();
+
+        manifest
+            .update_file_status(&file.id, FileStatus::Active)
+            .unwrap();
+        let updated = manifest.get_file(&file.id).unwrap();
+
+        assert!(matches!(updated.status, FileStatus::Active));
     }
 
     #[test]

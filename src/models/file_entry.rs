@@ -16,6 +16,7 @@ pub struct FileEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum FileStatus {
+    Uploading,
     Active,
     Deleted,
 }
@@ -23,6 +24,7 @@ pub enum FileStatus {
 impl FileStatus {
     pub fn as_str(&self) -> &'static str {
         match self {
+            Self::Uploading => "uploading",
             Self::Active => "active",
             Self::Deleted => "deleted",
         }
@@ -34,6 +36,7 @@ impl FromStr for FileStatus {
 
     fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
         match value {
+            "uploading" => Ok(Self::Uploading),
             "active" => Ok(Self::Active),
             "deleted" => Ok(Self::Deleted),
             _ => Err(format!("invalid file status: {value}")),
