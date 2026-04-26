@@ -10,9 +10,6 @@
 # Local architecture work area
 /architecture/*
 !/architecture/FEATURE_LIST.md
-!/architecture/CODEX_PROMPTS.md
-!/architecture/PROJECT_SCAFFOLD.md
-!/architecture/WEEKEND_PRD.md
 
 # Editor and OS noise
 .DS_Store
