@@ -143,18 +143,18 @@ struct StatusRow {
 }
 
 fn human_size(size: u64) -> String {
-    const KB: f64 = 1024.0;
-    const MB: f64 = KB * 1024.0;
-    const GB: f64 = MB * 1024.0;
+    const UNITS: [&str; 6] = ["B", "KB", "MB", "GB", "TB", "PB"];
 
-    let size_f64 = size as f64;
-    if size_f64 >= GB {
-        format!("{:.1} GB", size_f64 / GB)
-    } else if size_f64 >= MB {
-        format!("{:.1} MB", size_f64 / MB)
-    } else if size_f64 >= KB {
-        format!("{:.1} KB", size_f64 / KB)
+    let mut value = size as f64;
+    let mut unit_index = 0;
+    while value >= 1024.0 && unit_index < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit_index += 1;
+    }
+
+    if unit_index == 0 {
+        format!("{size} {}", UNITS[unit_index])
     } else {
-        format!("{size} B")
+        format!("{value:.1} {}", UNITS[unit_index])
     }
 }
