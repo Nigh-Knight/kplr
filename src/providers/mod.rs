@@ -38,15 +38,27 @@ impl OAuthCallbackListener {
 
     pub async fn wait_for_code(self, success_message: &'static str) -> Result<String> {
         match (self.ipv4, self.ipv6) {
-            (Some(ipv4), Some(ipv6)) => {
+            (Some(ipv4), Some(ipv6)) => loop {
                 tokio::select! {
-                    result = Self::accept_code(self.provider, ipv4, success_message) => result,
-                    result = Self::accept_code(self.provider, ipv6, success_message) => result,
+                    result = Self::accept_code(self.provider, &ipv4, success_message) => {
+                        if let Some(code) = result? {
+                            return Ok(code);
+                        }
+                    }
+                    result = Self::accept_code(self.provider, &ipv6, success_message) => {
+                        if let Some(code) = result? {
+                            return Ok(code);
+                        }
+                    }
                 }
-            }
-            (Some(listener), None) | (None, Some(listener)) => {
-                Self::accept_code(self.provider, listener, success_message).await
-            }
+            },
+            (Some(listener), None) | (None, Some(listener)) => loop {
+                if let Some(code) =
+                    Self::accept_code(self.provider, &listener, success_message).await?
+                {
+                    return Ok(code);
+                }
+            },
             (None, None) => Err(KeplrError::Provider {
                 provider: self.provider.to_string(),
                 message: "OAuth callback listener unavailable".to_string(),
@@ -56,9 +68,9 @@ impl OAuthCallbackListener {
 
     async fn accept_code(
         provider: &'static str,
-        listener: TcpListener,
+        listener: &TcpListener,
         success_message: &'static str,
-    ) -> Result<String> {
+    ) -> Result<Option<String>> {
         let (mut stream, _) = listener
             .accept()
             .await
@@ -75,42 +87,80 @@ impl OAuthCallbackListener {
                 provider: provider.to_string(),
                 message: err.to_string(),
             })?;
+
+        if read == 0 {
+            return Ok(None);
+        }
+
         let request = String::from_utf8_lossy(&buffer[..read]);
-        let path = request
+        let Some(path) = request
             .lines()
             .next()
             .and_then(|line| line.split_whitespace().nth(1))
-            .ok_or_else(|| KeplrError::Provider {
-                provider: provider.to_string(),
-                message: "invalid OAuth callback".to_string(),
-            })?;
+        else {
+            Self::write_response(
+                &mut stream,
+                "400 Bad Request",
+                "Invalid OAuth callback. Return to keplr and try again.",
+            )
+            .await?;
+            return Ok(None);
+        };
 
-        let url =
-            Url::parse(&format!("http://localhost{path}")).map_err(|err| KeplrError::Provider {
-                provider: provider.to_string(),
-                message: err.to_string(),
-            })?;
-        let code = url
+        let Ok(url) = Url::parse(&format!("http://localhost{path}")) else {
+            Self::write_response(
+                &mut stream,
+                "400 Bad Request",
+                "Invalid OAuth callback. Return to keplr and try again.",
+            )
+            .await?;
+            return Ok(None);
+        };
+
+        if url.path() != "/callback" {
+            Self::write_response(
+                &mut stream,
+                "404 Not Found",
+                "OAuth callback endpoint not found.",
+            )
+            .await?;
+            return Ok(None);
+        }
+
+        let Some(code) = url
             .query_pairs()
             .find(|(key, _)| key == "code")
             .map(|(_, value)| value.into_owned())
-            .ok_or_else(|| KeplrError::Provider {
-                provider: provider.to_string(),
-                message: "missing authorization code".to_string(),
-            })?;
+        else {
+            Self::write_response(
+                &mut stream,
+                "400 Bad Request",
+                "Missing authorization code. Return to keplr and try again.",
+            )
+            .await?;
+            return Ok(None);
+        };
 
+        Self::write_response(&mut stream, "200 OK", success_message).await?;
+
+        Ok(Some(code))
+    }
+
+    async fn write_response(
+        stream: &mut tokio::net::TcpStream,
+        status: &str,
+        body: &str,
+    ) -> Result<()> {
         stream
             .write_all(
-                format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n{success_message}\r\n")
+                format!("HTTP/1.1 {status}\r\nContent-Type: text/plain\r\n\r\n{body}\r\n")
                     .as_bytes(),
             )
             .await
             .map_err(|err| KeplrError::Provider {
-                provider: provider.to_string(),
+                provider: "oauth_callback".to_string(),
                 message: err.to_string(),
-            })?;
-
-        Ok(code)
+            })
     }
 }
 
