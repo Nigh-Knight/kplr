@@ -1,3 +1,5 @@
+complete -c keplr -e
+
 function __fish_keplr_manifest_path
     if set -q XDG_CONFIG_HOME
         echo "$XDG_CONFIG_HOME/keplr/manifest.db"
@@ -31,6 +33,22 @@ for file_id, original_name in conn.execute(
     end
 end
 
+function __fish_keplr_needs_recover_id
+    set -l tokens (commandline -opc)
+    set -l current_token (commandline -ct)
+
+    if test (count $tokens) -eq 2
+        return 0
+    end
+
+    if test (count $tokens) -eq 3
+        and test -n "$current_token"
+        return 0
+    end
+
+    return 1
+end
+
 complete -c keplr -f
 complete -c keplr -n "not __fish_seen_subcommand_from init shard recover list status" -a init -d "First-time setup"
 complete -c keplr -n "not __fish_seen_subcommand_from init shard recover list status" -a shard -d "Encrypt and distribute a file"
@@ -43,4 +61,4 @@ complete -c keplr -n "__fish_seen_subcommand_from shard" -s n -l total-shards -r
 complete -c keplr -n "__fish_seen_subcommand_from shard" -a "(__fish_complete_path)" -d "File to shard"
 complete -c keplr -n "__fish_seen_subcommand_from recover" -s o -l output -r -F -d "Recovered output path"
 
-complete -c keplr -n "__fish_seen_subcommand_from recover" -a "(__fish_keplr_recover_ids)" -d "Recoverable file"
+complete -c keplr -n "__fish_seen_subcommand_from recover; and __fish_keplr_needs_recover_id" -a "(__fish_keplr_recover_ids)" -d "Recoverable file"
