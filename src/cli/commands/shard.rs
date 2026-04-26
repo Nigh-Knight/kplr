@@ -4,8 +4,9 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use dialoguer::Password;
-use indicatif::{ProgressBar, ProgressStyle};
+use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use sharks::Sharks;
+use tokio::task::JoinSet;
 
 use crate::crypto::compression;
 use crate::crypto::encryption::Cipher;
@@ -107,17 +108,21 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
     );
     let active_providers = config.providers[..total_shards as usize].to_vec();
 
+    let multi_progress = MultiProgress::new();
     let upload_style = ProgressStyle::with_template(
         "{spinner:.green} {msg} [{elapsed_precise}] {bar:40.cyan/blue} {pos}/{len}",
     )
     .map_err(|err| KeplrError::Other(err.into()))?;
-    let upload_progress = ProgressBar::new(total_shards as u64);
+    let shard_style = ProgressStyle::with_template("{spinner:.green} {msg} [{elapsed_precise}]")
+        .map_err(|err| KeplrError::Other(err.into()))?;
+    let upload_progress = multi_progress.add(ProgressBar::new(total_shards as u64));
     upload_progress.set_style(upload_style);
     upload_progress.set_message("Uploading shards");
+    upload_progress.enable_steady_tick(Duration::from_millis(100));
 
     let file_id = file_entry.id.clone();
     let upload_start = Instant::now();
-    let mut uploaded_fragments = Vec::new();
+    let mut upload_set = JoinSet::new();
     let sharks = Sharks(threshold);
     for ((provider_name, share), fragment_index) in active_providers
         .into_iter()
@@ -125,24 +130,51 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
         .zip(0..total_shards)
     {
         let fragment_bytes = Vec::from(&share);
-        let provider = load_provider(&provider_name).await?;
         let upload_file_name = file_name.clone();
         let upload_file_id = file_id.clone();
-        upload_progress.set_message(format!(
+        let progress = multi_progress.add(ProgressBar::new_spinner());
+        progress.set_style(shard_style.clone());
+        progress.set_message(format!(
             "Uploading shard {} to {}",
             fragment_index + 1,
             provider_name
         ));
+        progress.enable_steady_tick(Duration::from_millis(100));
 
-        let provider_file_id = match provider
-            .upload(
-                &format!("{upload_file_name}.part{fragment_index}"),
-                &fragment_bytes,
-            )
-            .await
-        {
-            Ok(provider_file_id) => provider_file_id,
-            Err(err) => {
+        upload_set.spawn(async move {
+            let provider = load_provider(&provider_name).await?;
+            let provider_file_id = provider
+                .upload(
+                    &format!("{upload_file_name}.part{fragment_index}"),
+                    &fragment_bytes,
+                )
+                .await?;
+            progress.finish_with_message(format!(
+                "Uploaded shard {} to {}",
+                fragment_index + 1,
+                provider_name
+            ));
+
+            Ok::<_, KeplrError>(Fragment {
+                id: uuid::Uuid::new_v4().to_string(),
+                file_id: upload_file_id,
+                fragment_index,
+                provider: provider_name,
+                provider_file_id,
+                fragment_size: fragment_bytes.len() as u64,
+                fragment_hash: hashing::hash(&fragment_bytes),
+            })
+        });
+    }
+
+    let mut uploaded_fragments = Vec::new();
+    while let Some(result) = upload_set.join_next().await {
+        match result {
+            Ok(Ok(fragment)) => {
+                upload_progress.inc(1);
+                uploaded_fragments.push(fragment);
+            }
+            Ok(Err(err)) => {
                 upload_progress.abandon_with_message("Upload failed");
                 eprintln!("Upload failed: {err}");
                 eprintln!(
@@ -150,19 +182,14 @@ pub async fn run(file_path: PathBuf, threshold: u8, total_shards: u8) -> Result<
                 );
                 return Err(err.into());
             }
-        };
-
-        uploaded_fragments.push(Fragment {
-            id: uuid::Uuid::new_v4().to_string(),
-            file_id: upload_file_id,
-            fragment_index,
-            provider: provider_name,
-            provider_file_id,
-            fragment_size: fragment_bytes.len() as u64,
-            fragment_hash: hashing::hash(&fragment_bytes),
-        });
-        upload_progress.inc(1);
+            Err(err) => {
+                upload_progress.abandon_with_message("Upload failed");
+                return Err(KeplrError::Other(anyhow::Error::new(err)).into());
+            }
+        }
     }
+
+    uploaded_fragments.sort_by_key(|fragment| fragment.fragment_index);
     upload_progress.finish_with_message("Uploaded all shards");
     println!(
         "Uploaded {} shards in {}",
