@@ -7,13 +7,27 @@ function __fish_keplr_manifest_path
 end
 
 function __fish_keplr_recover_ids
-    if not command -sq sqlite3
+    set -l manifest (__fish_keplr_manifest_path)
+    if not test -f "$manifest"
         return
     end
 
-    set -l manifest (__fish_keplr_manifest_path)
-    if test -f "$manifest"
+    if command -sq sqlite3
         sqlite3 -separator \t "$manifest" "SELECT substr(id, 1, 8), original_name FROM files WHERE status = 'active' ORDER BY created_at DESC;"
+        return
+    end
+
+    if command -sq python3
+        python3 -c '
+import sqlite3
+import sys
+
+conn = sqlite3.connect(sys.argv[1])
+for file_id, original_name in conn.execute(
+    "SELECT substr(id, 1, 8), original_name FROM files WHERE status = '\''active'\'' ORDER BY created_at DESC"
+):
+    print(f"{file_id}\t{original_name}")
+' "$manifest"
     end
 end
 
