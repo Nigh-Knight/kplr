@@ -26,7 +26,9 @@ pub fn save_secret<T: Serialize>(name: &str, value: &T) -> Result<()> {
     let path = secret_file_path(name)?;
     let data =
         serde_json::to_string_pretty(value).map_err(|err| KeplrError::Storage(err.to_string()))?;
-    fs::write(path, data).map_err(|err| KeplrError::Storage(err.to_string()))
+    fs::write(&path, data).map_err(|err| KeplrError::Storage(err.to_string()))?;
+    set_secret_permissions(&path)?;
+    Ok(())
 }
 
 pub async fn secrets_dir_async() -> Result<PathBuf> {
@@ -53,7 +55,37 @@ pub async fn save_secret_async<T: Serialize>(name: &str, value: &T) -> Result<()
     let path = secret_file_path_async(name).await?;
     let data =
         serde_json::to_string_pretty(value).map_err(|err| KeplrError::Storage(err.to_string()))?;
-    tokio::fs::write(path, data)
+    tokio::fs::write(&path, data)
+        .await
+        .map_err(|err| KeplrError::Storage(err.to_string()))?;
+    set_secret_permissions_async(&path).await?;
+    Ok(())
+}
+
+#[cfg(unix)]
+fn set_secret_permissions(path: &std::path::Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let permissions = fs::Permissions::from_mode(0o600);
+    fs::set_permissions(path, permissions).map_err(|err| KeplrError::Storage(err.to_string()))
+}
+
+#[cfg(not(unix))]
+fn set_secret_permissions(_path: &std::path::Path) -> Result<()> {
+    Ok(())
+}
+
+#[cfg(unix)]
+async fn set_secret_permissions_async(path: &std::path::Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let permissions = fs::Permissions::from_mode(0o600);
+    tokio::fs::set_permissions(path, permissions)
         .await
         .map_err(|err| KeplrError::Storage(err.to_string()))
+}
+
+#[cfg(not(unix))]
+async fn set_secret_permissions_async(_path: &std::path::Path) -> Result<()> {
+    Ok(())
 }

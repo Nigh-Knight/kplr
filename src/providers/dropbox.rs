@@ -321,13 +321,13 @@ impl DropboxProvider {
     fn open_browser(url: &str) -> std::io::Result<()> {
         #[cfg(target_os = "macos")]
         {
-            Command::new("open").arg(url).spawn()?.wait()?;
+            Command::new("open").arg(url).spawn()?;
             return Ok(());
         }
 
         #[cfg(target_os = "linux")]
         {
-            Command::new("xdg-open").arg(url).spawn()?.wait()?;
+            Command::new("xdg-open").arg(url).spawn()?;
             return Ok(());
         }
 
