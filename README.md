@@ -1,2 +1,2 @@
 # keplr
-the file hosting shiii
+Encrypted distributed backup using Shamir's Secret Sharing.
