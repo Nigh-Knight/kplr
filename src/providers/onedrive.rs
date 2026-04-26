@@ -12,12 +12,9 @@ use reqwest::header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE
 use reqwest::{Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
-use url::Url;
 
 use crate::error::{KeplrError, Result};
-use crate::providers::{CloudProvider, Quota};
+use crate::providers::{CloudProvider, OAuthCallbackListener, Quota};
 use crate::storage::secrets::{load_secret_async, save_secret_async};
 
 const ONEDRIVE_SECRET_FILE: &str = "onedrive.json";
@@ -88,10 +85,13 @@ impl OneDriveProvider {
 
         let (auth_url, _csrf_token) = auth_request.url();
 
+        let callback_listener = OAuthCallbackListener::bind("onedrive").await?;
         let _ = Self::open_browser(auth_url.as_str());
         println!("Open this URL if the browser does not launch:\n{auth_url}");
 
-        let code = Self::wait_for_callback().await?;
+        let code = callback_listener
+            .wait_for_code("OneDrive authentication complete. You can return to keplr.")
+            .await?;
         let token_response = oauth_client
             .exchange_code(AuthorizationCode::new(code))
             .set_pkce_verifier(pkce_verifier)
@@ -347,45 +347,6 @@ impl OneDriveProvider {
             .lock()
             .map_err(|_| Self::lock_error())
             .map(|token| token.clone())
-    }
-
-    async fn wait_for_callback() -> Result<String> {
-        let listener = TcpListener::bind("127.0.0.1:8080")
-            .await
-            .map_err(|err| Self::provider_error(err.to_string()))?;
-        let (mut stream, _) = listener
-            .accept()
-            .await
-            .map_err(|err| Self::provider_error(err.to_string()))?;
-
-        let mut buffer = [0u8; 4096];
-        let read = stream
-            .read(&mut buffer)
-            .await
-            .map_err(|err| Self::provider_error(err.to_string()))?;
-        let request = String::from_utf8_lossy(&buffer[..read]);
-        let path = request
-            .lines()
-            .next()
-            .and_then(|line| line.split_whitespace().nth(1))
-            .ok_or_else(|| Self::provider_error("invalid OAuth callback".to_string()))?;
-
-        let url = Url::parse(&format!("http://localhost{path}"))
-            .map_err(|err| Self::provider_error(err.to_string()))?;
-        let code = url
-            .query_pairs()
-            .find(|(key, _)| key == "code")
-            .map(|(_, value)| value.into_owned())
-            .ok_or_else(|| Self::provider_error("missing authorization code".to_string()))?;
-
-        stream
-            .write_all(
-                b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nOneDrive authentication complete. You can return to keplr.\r\n",
-            )
-            .await
-            .map_err(|err| Self::provider_error(err.to_string()))?;
-
-        Ok(code)
     }
 
     fn open_browser(url: &str) -> std::io::Result<()> {
