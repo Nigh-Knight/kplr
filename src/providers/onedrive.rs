@@ -463,7 +463,7 @@ impl CloudProvider for OneDriveProvider {
 
     async fn ping(&self) -> Result<bool> {
         let response = self
-            .get_with_retry(&format!("{ONEDRIVE_API_BASE}/me"))
+            .get_with_retry(&format!("{ONEDRIVE_API_BASE}/me/drive/special/approot"))
             .await?;
         Ok(response.status().is_success())
     }
