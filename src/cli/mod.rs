@@ -46,10 +46,7 @@ impl Cli {
                 commands::recover::run(file_id, output).await
             }
             Some(Command::List) => commands::list::run().await,
-            Some(Command::Status) => {
-                println!("status command not implemented yet");
-                Ok(())
-            }
+            Some(Command::Status) => commands::status::run().await,
             None => {
                 println!("keplr bootstrap");
                 Ok(())

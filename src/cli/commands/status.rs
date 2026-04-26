@@ -1,1 +1,146 @@
-pub fn run() {}
+use anyhow::Result;
+use colored::Colorize;
+use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
+use tokio::task::JoinSet;
+
+use crate::providers::load_provider;
+use crate::storage::config::{config_file_path, Config};
+use crate::storage::manifest::Manifest;
+
+pub async fn run() -> Result<()> {
+    let config = Config::load(&config_file_path()?)?;
+    let multi_progress = MultiProgress::new();
+    let spinner_style =
+        ProgressStyle::with_template("{spinner:.green} {msg}").map_err(anyhow::Error::from)?;
+
+    let mut check_set = JoinSet::new();
+    for provider_name in config.providers {
+        let progress = multi_progress.add(ProgressBar::new_spinner());
+        progress.set_style(spinner_style.clone());
+        progress.set_message(format!("Checking {provider_name}"));
+        progress.enable_steady_tick(std::time::Duration::from_millis(100));
+
+        check_set.spawn(async move {
+            let fragment_count = Manifest::open(&crate::storage::config::manifest_path()?)?
+                .count_fragments_for_provider(&provider_name)?;
+
+            match load_provider(&provider_name).await {
+                Ok(provider) => {
+                    let online = provider.ping().await.unwrap_or(false);
+                    let quota = if online {
+                        provider.quota().await.ok()
+                    } else {
+                        None
+                    };
+                    progress.finish_with_message(format!("Checked {provider_name}"));
+                    Ok::<_, anyhow::Error>(StatusRow {
+                        provider: provider_name,
+                        online,
+                        used_bytes: quota.as_ref().map(|value| value.used_bytes),
+                        total_bytes: quota.as_ref().map(|value| value.total_bytes),
+                        fragment_count,
+                    })
+                }
+                Err(_) => {
+                    progress.finish_with_message(format!("Checked {provider_name}"));
+                    Ok(StatusRow {
+                        provider: provider_name,
+                        online: false,
+                        used_bytes: None,
+                        total_bytes: None,
+                        fragment_count,
+                    })
+                }
+            }
+        });
+    }
+
+    let mut rows = Vec::new();
+    while let Some(result) = check_set.join_next().await {
+        rows.push(result??);
+    }
+    rows.sort_by(|left, right| left.provider.cmp(&right.provider));
+
+    println!(
+        "{:<14} {:<8} {:<10} {:<10} {:<10}",
+        "Provider", "Status", "Used", "Capacity", "Fragments"
+    );
+    println!("{}", "-".repeat(60));
+
+    let mut has_down_provider = false;
+    let mut high_capacity = Vec::new();
+    for row in &rows {
+        let status = if row.online {
+            "OK".green().to_string()
+        } else {
+            has_down_provider = true;
+            "Down".red().to_string()
+        };
+
+        let used = row
+            .used_bytes
+            .map(human_size)
+            .unwrap_or_else(|| "-".to_string());
+        let capacity = row
+            .total_bytes
+            .map(human_size)
+            .unwrap_or_else(|| "-".to_string());
+
+        if let (Some(used_bytes), Some(total_bytes)) = (row.used_bytes, row.total_bytes) {
+            if total_bytes > 0 && (used_bytes as f64 / total_bytes as f64) > 0.8 {
+                high_capacity.push(row.provider.clone());
+            }
+        }
+
+        println!(
+            "{:<14} {:<8} {:<10} {:<10} {:<10}",
+            row.provider, status, used, capacity, row.fragment_count
+        );
+    }
+
+    if !high_capacity.is_empty() {
+        println!(
+            "{}",
+            format!(
+                "Warning: provider capacity above 80%: {}",
+                high_capacity.join(", ")
+            )
+            .yellow()
+        );
+    }
+
+    if has_down_provider {
+        println!(
+            "{}",
+            "Warning: one or more providers are down. Run: keplr init to re-authenticate".red()
+        );
+    }
+
+    Ok(())
+}
+
+#[derive(Debug)]
+struct StatusRow {
+    provider: String,
+    online: bool,
+    used_bytes: Option<u64>,
+    total_bytes: Option<u64>,
+    fragment_count: u64,
+}
+
+fn human_size(size: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = KB * 1024.0;
+    const GB: f64 = MB * 1024.0;
+
+    let size_f64 = size as f64;
+    if size_f64 >= GB {
+        format!("{:.1} GB", size_f64 / GB)
+    } else if size_f64 >= MB {
+        format!("{:.1} MB", size_f64 / MB)
+    } else if size_f64 >= KB {
+        format!("{:.1} KB", size_f64 / KB)
+    } else {
+        format!("{size} B")
+    }
+}

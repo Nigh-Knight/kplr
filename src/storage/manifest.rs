@@ -228,6 +228,16 @@ impl Manifest {
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|err| KeplrError::Storage(err.to_string()))
     }
+
+    pub fn count_fragments_for_provider(&self, provider: &str) -> Result<u64> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT COUNT(*) FROM fragments WHERE provider = ?1")
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+
+        stmt.query_row(params![provider], |row| row.get(0))
+            .map_err(|err| KeplrError::Storage(err.to_string()))
+    }
 }
 
 #[cfg(test)]
@@ -260,6 +270,31 @@ mod tests {
             fragment_size: 512,
             fragment_hash: format!("hash-{index}"),
         }
+    }
+
+    #[test]
+    fn count_fragments_for_provider_returns_expected_total() {
+        let dir = tempdir().unwrap();
+        let manifest = Manifest::open(&dir.path().join("manifest.db")).unwrap();
+        let file = sample_file(FileStatus::Active);
+        manifest.add_file(&file).unwrap();
+        manifest
+            .add_fragment(&sample_fragment(file.id.clone(), 0, "google_drive"))
+            .unwrap();
+        manifest
+            .add_fragment(&sample_fragment(file.id.clone(), 1, "google_drive"))
+            .unwrap();
+        manifest
+            .add_fragment(&sample_fragment(file.id.clone(), 2, "dropbox"))
+            .unwrap();
+
+        assert_eq!(
+            manifest
+                .count_fragments_for_provider("google_drive")
+                .unwrap(),
+            2
+        );
+        assert_eq!(manifest.count_fragments_for_provider("dropbox").unwrap(), 1);
     }
 
     #[test]
