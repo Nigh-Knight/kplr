@@ -1,7 +1,12 @@
+pub mod r#box;
 pub mod dropbox;
 pub mod google_drive;
+pub mod koofr;
+pub mod mediafire;
+pub mod mega;
 pub mod onedrive;
 pub mod trait_def;
+pub mod yandex_disk;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -10,6 +15,40 @@ use url::Url;
 use crate::error::{KeplrError, Result};
 
 pub use trait_def::*;
+
+pub async fn authenticate_provider(name: &str) -> Result<()> {
+    match name {
+        "google_drive" => {
+            google_drive::GoogleDriveProvider::authenticate().await?;
+        }
+        "dropbox" => {
+            dropbox::DropboxProvider::authenticate().await?;
+        }
+        "onedrive" => {
+            onedrive::OneDriveProvider::authenticate().await?;
+        }
+        "mega" => {
+            mega::MegaProvider::authenticate().await?;
+        }
+        "box" => {
+            r#box::BoxProvider::authenticate().await?;
+        }
+        "mediafire" => {
+            mediafire::MediaFireProvider::authenticate().await?;
+        }
+        "yandex_disk" => {
+            yandex_disk::YandexDiskProvider::authenticate().await?;
+        }
+        "koofr" => {
+            koofr::KoofrProvider::authenticate().await?;
+        }
+        other => {
+            return Err(KeplrError::Config(format!("unknown provider: {other}")));
+        }
+    }
+
+    Ok(())
+}
 
 pub struct OAuthCallbackListener {
     provider: &'static str,
@@ -186,6 +225,11 @@ pub async fn load_provider(name: &str) -> Result<Box<dyn CloudProvider>> {
         "google_drive" => Ok(Box::new(google_drive::GoogleDriveProvider::new().await?)),
         "dropbox" => Ok(Box::new(dropbox::DropboxProvider::new().await?)),
         "onedrive" => Ok(Box::new(onedrive::OneDriveProvider::new().await?)),
+        "mega" => Ok(Box::new(mega::MegaProvider::new().await?)),
+        "box" => Ok(Box::new(r#box::BoxProvider::new().await?)),
+        "mediafire" => Ok(Box::new(mediafire::MediaFireProvider::new().await?)),
+        "yandex_disk" => Ok(Box::new(yandex_disk::YandexDiskProvider::new().await?)),
+        "koofr" => Ok(Box::new(koofr::KoofrProvider::new().await?)),
         other => Err(KeplrError::Config(format!("unknown provider: {other}"))),
     }
 }

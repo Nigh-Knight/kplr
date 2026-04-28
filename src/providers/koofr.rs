@@ -1,0 +1,265 @@
+use async_trait::async_trait;
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
+use reqwest::{Client, Method, Response, StatusCode};
+use tokio::sync::mpsc::UnboundedSender;
+
+use crate::error::{KeplrError, Result};
+use crate::providers::{CloudProvider, Quota};
+use crate::storage::secrets::{load_secret_async, save_secret_async};
+
+const PROVIDER_NAME: &str = "koofr";
+const SECRET_FILE: &str = "koofr.json";
+const ENV_TOKEN: &str = "KEPLR_KOOFR_API_TOKEN";
+const ENV_USERNAME: &str = "KEPLR_KOOFR_USERNAME";
+const ENV_PASSWORD: &str = "KEPLR_KOOFR_PASSWORD";
+const DAV_ROOT: &str = "https://app.koofr.net/dav/Koofr";
+const APP_DIR: &str = "keplr";
+
+#[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]
+struct KoofrSecrets {
+    #[serde(default)]
+    api_token: String,
+    #[serde(default)]
+    username: String,
+    #[serde(default)]
+    password: String,
+}
+
+pub struct KoofrProvider {
+    credentials: String,
+    http_client: Client,
+}
+
+impl KoofrProvider {
+    pub async fn new() -> Result<Self> {
+        let secrets: KoofrSecrets = load_secret_async(SECRET_FILE).await?;
+        let credentials = if !secrets.username.is_empty() && !secrets.password.is_empty() {
+            format!("{}:{}", secrets.username, secrets.password)
+        } else if !secrets.api_token.is_empty() {
+            secrets.api_token
+        } else {
+            return Err(KeplrError::AuthFailed {
+                provider: PROVIDER_NAME.to_string(),
+            });
+        };
+
+        Ok(Self {
+            credentials,
+            http_client: Client::new(),
+        })
+    }
+
+    pub async fn authenticate() -> Result<Self> {
+        if let Ok(provider) = Self::new().await {
+            return Ok(provider);
+        }
+
+        let secrets = match (
+            std::env::var(ENV_USERNAME).ok(),
+            std::env::var(ENV_PASSWORD).ok(),
+            std::env::var(ENV_TOKEN).ok(),
+        ) {
+            (Some(username), Some(password), _) => KoofrSecrets {
+                username,
+                password,
+                api_token: String::new(),
+            },
+            (_, _, Some(api_token)) => KoofrSecrets {
+                api_token,
+                username: String::new(),
+                password: String::new(),
+            },
+            _ => {
+                return Err(KeplrError::AuthFailed {
+                    provider: PROVIDER_NAME.to_string(),
+                });
+            }
+        };
+        save_secret_async(SECRET_FILE, &secrets).await?;
+        Self::new().await
+    }
+
+    fn auth_header(&self) -> String {
+        format!("Basic {}", STANDARD.encode(self.credentials.as_bytes()))
+    }
+
+    async fn ensure_dir(&self) -> Result<()> {
+        let response = self
+            .http_client
+            .request(
+                Method::from_bytes(b"MKCOL")
+                    .map_err(|err| Self::provider_error(err.to_string()))?,
+                format!("{DAV_ROOT}/{APP_DIR}"),
+            )
+            .header(AUTHORIZATION, self.auth_header())
+            .send()
+            .await
+            .map_err(|err| Self::provider_error(err.to_string()))?;
+
+        if response.status().is_success()
+            || response.status() == StatusCode::METHOD_NOT_ALLOWED
+            || response.status() == StatusCode::CONFLICT
+        {
+            return Ok(());
+        }
+
+        Err(Self::response_error("create directory", response).await)
+    }
+
+    async fn propfind_quota(&self) -> Result<String> {
+        let method =
+            Method::from_bytes(b"PROPFIND").map_err(|err| Self::provider_error(err.to_string()))?;
+        let body = r#"<?xml version="1.0" encoding="utf-8" ?>
+<propfind xmlns="DAV:">
+  <prop>
+    <quota-available-bytes />
+    <quota-used-bytes />
+  </prop>
+</propfind>"#;
+
+        let response = self
+            .http_client
+            .request(method, format!("{DAV_ROOT}/"))
+            .header(AUTHORIZATION, self.auth_header())
+            .header("Depth", "0")
+            .header(CONTENT_TYPE, "application/xml; charset=utf-8")
+            .body(body)
+            .send()
+            .await
+            .map_err(|err| Self::provider_error(err.to_string()))?;
+
+        if !(response.status().is_success() || response.status().as_u16() == 207) {
+            return Err(Self::response_error("quota", response).await);
+        }
+
+        response
+            .text()
+            .await
+            .map_err(|err| Self::provider_error(err.to_string()))
+    }
+
+    fn parse_xml_number(xml: &str, tag: &str) -> u64 {
+        let open = format!("<{tag}>");
+        let close = format!("</{tag}>");
+        xml.split(&open)
+            .nth(1)
+            .and_then(|rest| rest.split(&close).next())
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .unwrap_or(0)
+    }
+
+    async fn response_error(operation: &str, response: Response) -> KeplrError {
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+        let body = body.trim();
+        if body.is_empty() {
+            Self::provider_error(format!("{operation} failed with status {status}"))
+        } else {
+            Self::provider_error(format!("{operation} failed with status {status}: {body}"))
+        }
+    }
+
+    fn provider_error(message: String) -> KeplrError {
+        KeplrError::Provider {
+            provider: PROVIDER_NAME.to_string(),
+            message,
+        }
+    }
+}
+
+#[async_trait]
+impl CloudProvider for KoofrProvider {
+    fn name(&self) -> &str {
+        PROVIDER_NAME
+    }
+
+    async fn upload(
+        &self,
+        file_name: &str,
+        data: &[u8],
+        progress: Option<UnboundedSender<u64>>,
+    ) -> Result<String> {
+        self.ensure_dir().await?;
+
+        let remote_path = format!("{DAV_ROOT}/{APP_DIR}/{file_name}");
+        let response = self
+            .http_client
+            .put(&remote_path)
+            .header(AUTHORIZATION, self.auth_header())
+            .body(data.to_vec())
+            .send()
+            .await
+            .map_err(|err| Self::provider_error(err.to_string()))?;
+        if !response.status().is_success() {
+            return Err(Self::response_error("upload", response).await);
+        }
+
+        if let Some(progress) = progress {
+            let _ = progress.send(data.len() as u64);
+        }
+
+        Ok(format!("/{APP_DIR}/{file_name}"))
+    }
+
+    async fn download(&self, file_id: &str) -> Result<Vec<u8>> {
+        let path = file_id.trim_start_matches('/');
+        let response = self
+            .http_client
+            .get(format!("{DAV_ROOT}/{path}"))
+            .header(AUTHORIZATION, self.auth_header())
+            .send()
+            .await
+            .map_err(|err| Self::provider_error(err.to_string()))?;
+        if !response.status().is_success() {
+            return Err(Self::response_error("download", response).await);
+        }
+
+        response
+            .bytes()
+            .await
+            .map(|bytes| bytes.to_vec())
+            .map_err(|err| Self::provider_error(err.to_string()))
+    }
+
+    async fn delete(&self, file_id: &str) -> Result<()> {
+        let path = file_id.trim_start_matches('/');
+        let response = self
+            .http_client
+            .delete(format!("{DAV_ROOT}/{path}"))
+            .header(AUTHORIZATION, self.auth_header())
+            .send()
+            .await
+            .map_err(|err| Self::provider_error(err.to_string()))?;
+        if response.status().is_success() || response.status() == StatusCode::NOT_FOUND {
+            return Ok(());
+        }
+
+        Err(Self::response_error("delete", response).await)
+    }
+
+    async fn quota(&self) -> Result<Quota> {
+        let xml = self.propfind_quota().await?;
+        let available = Self::parse_xml_number(&xml, "d:quota-available-bytes")
+            .max(Self::parse_xml_number(&xml, "quota-available-bytes"));
+        let used = Self::parse_xml_number(&xml, "d:quota-used-bytes")
+            .max(Self::parse_xml_number(&xml, "quota-used-bytes"));
+
+        Ok(Quota {
+            used_bytes: used,
+            total_bytes: used.saturating_add(available),
+        })
+    }
+
+    async fn ping(&self) -> Result<bool> {
+        let response = self
+            .http_client
+            .get(format!("{DAV_ROOT}/"))
+            .header(AUTHORIZATION, self.auth_header())
+            .send()
+            .await
+            .map_err(|err| Self::provider_error(err.to_string()))?;
+        Ok(response.status().is_success())
+    }
+}
