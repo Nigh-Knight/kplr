@@ -167,11 +167,13 @@
 ### Commands
 
 - [ ] **`keplr init`**
-  - Authenticates all 8 providers from the supported catalog
-  - Runs provider auth flow for each
+  - Shows the fixed provider catalog with current connected/disconnected state
+  - Lets the user choose which providers should remain connected
+  - Runs provider auth flow only for newly selected providers
+  - Removes saved credentials for providers the user deselects
   - Asks for master passphrase (twice for confirmation)
   - Writes config + manifest
-  - **Acceptance:** Fresh install → init → all 8 providers authenticated and fixed 4-of-8 settings saved
+  - **Acceptance:** `keplr init` shows provider connection state, updates saved credentials to match the final selection, and preserves the fixed 4-of-8 backup model for later sharding
 
 - [ ] **`keplr shard <file-or-dir> [more_files_or_dirs...] [--delete-after-upload]`**
   - Accepts one or more file or directory paths in a single invocation

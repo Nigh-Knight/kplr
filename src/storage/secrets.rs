@@ -62,6 +62,15 @@ pub async fn save_secret_async<T: Serialize>(name: &str, value: &T) -> Result<()
     Ok(())
 }
 
+pub async fn delete_secret_async(name: &str) -> Result<()> {
+    let path = secret_file_path_async(name).await?;
+    match tokio::fs::remove_file(path).await {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(KeplrError::Storage(err.to_string())),
+    }
+}
+
 #[cfg(unix)]
 fn set_secret_permissions(path: &std::path::Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;

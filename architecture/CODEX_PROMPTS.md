@@ -514,14 +514,14 @@ Implement src/cli/commands/init.rs.
 Flow:
 1. Check if config already exists. If so, ask "Reinitialize? This will not delete existing backups." Y/N
 2. Print welcome message
-3. Offer authentication for providers in the fixed catalog:
+3. Show the fixed provider catalog with connected/disconnected state:
    [google_drive, dropbox, onedrive, mega, box, mediafire, yandex_disk, koofr]
-4. For each provider the user selects:
+4. Let the user toggle providers with a multi-select UI
+5. For each newly selected provider:
    a. Print "Authenticating with {provider}..."
    b. Call Provider::authenticate() which opens browser
    c. On success: print "✓ {provider} authenticated"
-   d. On failure: ask "Skip this provider? Y/N"
-5. Require all 8 providers to authenticate successfully
+6. For each deselected provider, remove its saved credentials
 6. Prompt for master passphrase using dialoguer (with confirmation)
    - Validate: at least 12 chars
    - Show strength indicator
@@ -533,8 +533,7 @@ Flow:
    - Config location: ~/.config/keplr/
 10. Print next steps:
    "Try: keplr shard <yourfile-or-directory>"
-
-Error handling: any provider auth failure should not crash; allow user to skip.
+11. If fewer than 8 providers are connected, print a warning that sharding still requires the full fixed provider catalog.
 ```
 
 ---

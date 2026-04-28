@@ -16,6 +16,20 @@ use crate::error::{KeplrError, Result};
 
 pub use trait_def::*;
 
+pub fn provider_secret_file(name: &str) -> Result<&'static str> {
+    match name {
+        "google_drive" => Ok("google.json"),
+        "dropbox" => Ok("dropbox.json"),
+        "onedrive" => Ok("onedrive.json"),
+        "mega" => Ok("mega.json"),
+        "box" => Ok("box.json"),
+        "mediafire" => Ok("mediafire.json"),
+        "yandex_disk" => Ok("yandex_disk.json"),
+        "koofr" => Ok("koofr.json"),
+        other => Err(KeplrError::Config(format!("unknown provider: {other}"))),
+    }
+}
+
 pub async fn authenticate_provider(name: &str) -> Result<()> {
     match name {
         "google_drive" => {
