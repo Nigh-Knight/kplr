@@ -9,7 +9,7 @@
 ## 1. Project Identity
 
 **Project:** keplr  
-**Version:** v0.1.0 (MVP, weekend build)  
+**Version:** v1 (MVP, weekend build)  
 **Description:** Encrypted distributed backup CLI using Shamir's Secret Sharing  
 **Status:** Pre-alpha, personal use only  
 **License:** MIT  
@@ -20,7 +20,7 @@ This is a **scope-locked weekend build**. The goal is shipping a working prototy
 
 ## 2. The Prime Directive
 
-> **Do not add features that are not in `docs/FEATURE_LIST.md` or `docs/PROJECT_SCAFFOLD.md`.**
+> **Do not add features that are not in `architecture/FEATURE_LIST.md` or `architecture/PROJECT_SCAFFOLD.md`.**
 
 This is the most important rule. Violating it kills the project.
 
@@ -28,11 +28,11 @@ If you find yourself thinking "I should also add..." — STOP.
 
 Examples of things you MUST NOT add unless explicitly requested:
 
-- ❌ A `delete` command
+- ❌ A standalone `delete` command
 - ❌ An `export-manifest` command
 - ❌ `config add/remove` subcommands
-- ❌ MEGA support
-- ❌ Streaming for files >1GB
+- ❌ Providers outside the scoped provider catalog
+- ❌ Streaming pipeline for files >10GB
 - ❌ Passphrase caching
 - ❌ OS keychain integration
 - ❌ File versioning
@@ -53,15 +53,15 @@ Examples of things you MUST NOT add unless explicitly requested:
 
 These are scope-creep patterns specific to AI agents. **Do not do any of these.**
 
-### NO #1: "I also added a delete function!"
+### NO #1: "I also added a standalone delete command!"
 
 When you implement a feature, you might think: *"While I'm here, let me also add the obvious complementary feature."*
 
 **STOP.**
 
-If the user asked for `shard`, build only `shard`. Do not "also" build `delete`.
+If the user asked for `shard`, build only the specified `shard` behavior. Do not "also" build a standalone `delete` command.
 
-The user has a feature list. Anything not on it is **explicitly out of scope for v0.1.0.**
+The user has a feature list. Anything not on it is **explicitly out of scope for v1.**
 
 ### NO #2: "I made it more flexible/generic/extensible!"
 
@@ -69,7 +69,7 @@ When implementing something simple, you might think: *"Let me make this a generi
 
 **STOP unless the spec asks for it.**
 
-The provider trait IS specified. The sharding strategy is NOT generic — it's hardcoded 2-of-3. Don't add generics, traits, or extensibility points beyond what `PROJECT_SCAFFOLD.md` specifies.
+The provider trait IS specified. The sharding strategy is NOT generic — it's hardcoded 4-of-8. Don't add generics, traits, or extensibility points beyond what `PROJECT_SCAFFOLD.md` specifies.
 
 ### NO #3: "I added comprehensive error handling!"
 
@@ -85,12 +85,12 @@ Error handling: use `KeplrError` enum. That's it. Don't:
 
 ---
 
-## 4. Scope Lock: What's IN v0.1.0
+## 4. Scope Lock: What's IN v1
 
 ### Cryptography (P0)
 - AES-256-GCM encryption (symmetric, authenticated)
 - Argon2id key derivation (passphrase → 32-byte key)
-- Shamir's Secret Sharing using `sharks` crate, hardcoded 2-of-3
+- Shamir's Secret Sharing using `sharks` crate, hardcoded 4-of-8
 - zstd compression (level 3)
 - SHA-256 hashing for integrity
 
@@ -103,12 +103,17 @@ Error handling: use `KeplrError` enum. That's it. Don't:
 - Google Drive (OAuth2, appDataFolder)
 - Dropbox (OAuth2 with PKCE, App folder)
 - OneDrive (Microsoft Graph, /drive/special/approot)
+- MEGA
+- Box
+- MediaFire
+- Yandex.Disk
+- Koofr
 
-**All 3 required. No selection. No alternatives.**
+**Provider catalog is fixed to these 8. Every backup uses all 8 providers with the hardcoded 4-of-8 sharding model. No arbitrary plugins or custom providers.**
 
 ### Commands (P0)
 1. `keplr init` — first-time setup
-2. `keplr shard <file>` — encrypt + distribute
+2. `keplr shard <file-or-dir> [more_files_or_dirs...] [--delete-after-upload]` — encrypt + distribute one or more files, or recursively process files inside provided directories
 3. `keplr recover <file-id>` — reconstruct
 4. `keplr list` — show backups
 5. `keplr status` — provider health
@@ -116,29 +121,29 @@ Error handling: use `KeplrError` enum. That's it. Don't:
 **Exactly these 5. No more, no less.**
 
 ### Constraints
-- Max file size: 1GB (in-memory, no streaming)
+- Max logical file size: 10GB
+- Chunk size: 1GB max per chunk (processed sequentially in memory)
 - Linux + macOS only (no Windows)
 - CLI only (no GUI, no API, no web)
 - Passphrase prompted every command (no caching)
 
 ---
 
-## 5. Scope Lock: What's OUT of v0.1.0
+## 5. Scope Lock: What's OUT of v1
 
-**These are explicitly forbidden in v0.1.0.** They go in `BACKLOG_v0.2.md` if you think of them.
+**These are explicitly forbidden in v1.** They go in `BACKLOG_v0.2.md` if you think of them.
 
 | Feature | Why Not Now |
 |---------|-------------|
-| `delete` command | Adds DB state management complexity |
+| Standalone `delete` command | Adds DB state management complexity |
 | `export-manifest` command | Recovery insurance, deferred |
 | `config add/remove` | Architecture not designed for it |
-| MEGA provider | Custom auth, would eat the weekend |
-| Streaming uploads | Doubles complexity |
+| Streaming pipeline | Doubles complexity |
 | Passphrase caching | Adds keychain integration |
 | File versioning | Requires diff logic |
 | Scheduled backups | Requires daemon |
 | Resume uploads | Requires chunked upload state |
-| Parallel files | One file at a time is fine |
+| Parallel file processing | Sequential multi-file sharding is enough |
 | Telemetry | Privacy violation, useless data |
 | Auto-update | Cargo handles this |
 | GUI | Different tech stack |
@@ -147,7 +152,7 @@ Error handling: use `KeplrError` enum. That's it. Don't:
 | Team features | Single-user only |
 | Web interface | Out of scope |
 | Email integration | Different product |
-| Custom providers | Extension point not designed |
+| Arbitrary custom provider plugins | Extension point not designed |
 
 **If you encounter a need for any of these during implementation, write it in `BACKLOG_v0.2.md`. Do not implement.**
 
@@ -247,22 +252,22 @@ The OAuth providers (Google, Dropbox, OneDrive) require **exact** redirect URI m
 - Match the URL registered in the OAuth app settings
 - Handle the callback on a real local HTTP server (not a dummy)
 
-### Mistake #5: Copying entire files when streaming is needed
+### Mistake #5: Copying too much data per chunk
 
-For 1GB files, you should NOT:
+For chunked files, you should NOT:
 ```rust
-let data = std::fs::read(path)?;  // 1GB in memory
+let data = std::fs::read(path)?;  // 1GB chunk in memory
 let copy1 = data.clone();  // 2GB in memory
 let copy2 = data.clone();  // 3GB in memory
 ```
 
-Just hold the original `Vec<u8>` and pass references (`&[u8]`) where possible.
+Just hold the current chunk `Vec<u8>` and pass references (`&[u8]`) where possible.
 
 ### Mistake #6: "I'll just add a tiny convenience method"
 
 You: *"Let me add a `keplr verify` command to check fragment integrity. Just one extra command, very useful."*
 
-**NO.** That's a v0.2.0 feature. Don't add it.
+**NO.** That's a later-version feature. Don't add it.
 
 If the user wanted it, it would be in `FEATURE_LIST.md`.
 
@@ -292,7 +297,7 @@ If you think of a feature, idea, optimization, or improvement that's NOT in scop
 ## [Feature Name]
 - **Why proposed:** Brief reason
 - **Estimated complexity:** Low/Medium/High
-- **Dependencies:** What v0.1.0 features it requires
+- **Dependencies:** What v1 features it requires
 - **Out of scope reason:** Why not now
 ```
 
@@ -407,7 +412,7 @@ Acceptance criteria: All 24 steps from prompt implemented
 Deviations: None
 
 Note for BACKLOG_v0.2.md: A retry mechanism for failed uploads
-would be useful in v0.2.0.
+would be useful in a later version.
 
 Ready for next module: Prompt 15 (recover command)?"
 ```
@@ -440,13 +445,13 @@ NOT into:
 
 ## 15. Critical Reminders
 
-1. **3 providers, hardcoded.** Google Drive + Dropbox + OneDrive. No selection UI.
-2. **2-of-3 sharding.** Hardcoded. Not configurable.
+1. **8 supported providers, fixed catalog.** Google Drive, Dropbox, OneDrive, MEGA, Box, MediaFire, Yandex.Disk, and Koofr.
+2. **4-of-8 sharding.** Hardcoded. Every backup uses all 8 providers.
 3. **5 commands.** init, shard, recover, list, status. No more.
-4. **1GB max file.** No streaming. No exceptions.
-5. **No `delete` command.** This is the test. If you add a delete command, you've failed.
+4. **10GB max logical file, 1GB max per chunk.** Process chunks sequentially in memory. No streaming pipeline.
+5. **No standalone `delete` command.** `shard --delete-after-upload` is allowed, including when directory inputs are expanded recursively into files, but a separate `delete` command is still out of scope unless explicitly added to the spec.
 6. **No `export-manifest` command.** Same test.
-7. **No MEGA.** Same test.
+7. **No arbitrary provider plugins.** The provider list is fixed to the scoped catalog above.
 8. **No `config` subcommands.** Same test.
 
 If at any point you find yourself wanting to add any of those: STOP. Re-read this file. Continue with what's actually specified.

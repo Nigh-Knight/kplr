@@ -19,18 +19,10 @@ pub struct Cli {
 pub enum Command {
     /// First-time setup
     Init,
-    /// Remove partially uploaded shard records and remote fragments
-    CleanupPartials,
     /// Encrypt and distribute one or more files across providers
     Shard {
-        /// Files to shard; shell-expanded paths and glob patterns such as *.mp4 are supported
+        /// Files or directories to shard; directories are expanded recursively and glob patterns such as *.mp4 are supported
         files: Vec<PathBuf>,
-        /// Fragment threshold required for recovery
-        #[arg(short = 't', long, default_value_t = 2)]
-        threshold: u8,
-        /// Total number of fragments to create
-        #[arg(short = 'n', long, default_value_t = 3)]
-        total_shards: u8,
         /// Delete each local source file after successful upload and manifest write
         #[arg(long)]
         delete_after_upload: bool,
@@ -53,13 +45,10 @@ impl Cli {
     pub async fn run(self) -> Result<()> {
         match self.command {
             Some(Command::Init) => commands::init::run().await,
-            Some(Command::CleanupPartials) => commands::cleanup_partials::run().await,
             Some(Command::Shard {
                 files,
-                threshold,
-                total_shards,
                 delete_after_upload,
-            }) => commands::shard::run(files, threshold, total_shards, delete_after_upload).await,
+            }) => commands::shard::run(files, delete_after_upload).await,
             Some(Command::Recover { file_id, output }) => {
                 commands::recover::run(file_id, output).await
             }

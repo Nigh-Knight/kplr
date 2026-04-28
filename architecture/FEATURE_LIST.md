@@ -1,10 +1,10 @@
-# keplr v0.1.0 Feature List
+# keplr v1 Feature List
 
 **Priority levels:**
-- **P0** = Must have for v0.1.0 (no exceptions)
-- **P1** = Should have for v0.1.0 (drop only if time-constrained)
-- **P2** = Nice to have for v0.1.0 (drop freely)
-- **v0.2.0** = Explicitly NOT in this version
+- **P0** = Must have for v1 (no exceptions)
+- **P1** = Should have for v1 (drop only if time-constrained)
+- **P2** = Nice to have for v1 (drop freely)
+- **v1.x later** = Explicitly NOT in this version
 
 ---
 
@@ -27,12 +27,13 @@
   - 16-byte random salt per file
   - **Acceptance:** same input = same output; different salt = different output
 
-- [ ] **Shamir's Secret Sharing (2-of-3 default)**
-  - Configurable threshold and total
-  - 3 fragments produced
-  - Any 2 fragments can reconstruct
-  - 1 fragment alone is useless
-  - **Acceptance:** reconstruct from any 2-of-3 combination works
+- [ ] **Shamir's Secret Sharing (4-of-8 hardcoded)**
+  - Threshold is fixed at 4
+  - Total shards is fixed at 8
+  - 8 fragments produced
+  - Any 4 fragments can reconstruct
+  - 1-3 fragments alone are useless
+  - **Acceptance:** reconstruct from representative 4-of-8 combinations works
 
 - [ ] **zstd compression**
   - Level 3 (balance speed/ratio)
@@ -57,7 +58,7 @@
 
 - [ ] **Subcommand parsing (clap v4 derive)**
   - `keplr init`
-  - `keplr shard <file>`
+  - `keplr shard <file-or-dir> [more_files_or_dirs...] [--delete-after-upload]`
   - `keplr recover <id>`
   - `keplr list`
   - `keplr status`
@@ -66,7 +67,7 @@
 
 - [ ] **Config file at `~/.config/keplr/config.toml`**
   - Created on `keplr init`
-  - Stores: providers list, default threshold/total, KDF params
+  - Stores: provider catalog status, fixed threshold/total, KDF params
   - **Acceptance:** init creates valid TOML; subsequent commands read it
 
 - [ ] **Secrets directory at `~/.config/keplr/secrets/`**
@@ -82,11 +83,11 @@
 ### Manifest
 
 - [ ] **Files table**
-  - id, original_name, file_size, file_hash, threshold, total_shards, kdf_salt, created_at, status
+  - id, original_name, file_size, file_hash, chunk_count, threshold, total_shards, kdf_salt, created_at, status
   - **Acceptance:** insert + retrieve works
 
 - [ ] **Fragments table**
-  - id, file_id (FK), fragment_index, provider, provider_file_id, fragment_size, fragment_hash
+  - id, file_id (FK), chunk_index, fragment_index, provider, provider_file_id, fragment_size, fragment_hash
   - **Acceptance:** join with files works
 
 - [ ] **Insert/query operations**
@@ -154,41 +155,61 @@
 - [ ] **Get storage quota**
   - **Acceptance:** Matches OneDrive UI
 
+### Provider Layout Model
+
+- [ ] **Fixed provider catalog with full-bucket distribution**
+  - Supported providers: `google_drive`, `dropbox`, `onedrive`, `mega`, `box`, `mediafire`, `yandex_disk`, `koofr`
+  - User authenticates all 8 providers during `keplr init`
+  - Every backup uploads 1 shard to each provider
+  - Threshold is fixed at 4 and total shards fixed at 8
+  - **Acceptance:** Init succeeds only after all 8 providers are authenticated and config reflects a fixed 4-of-8 layout
+
 ### Commands
 
 - [ ] **`keplr init`**
-  - Prompts for which providers to authenticate
-  - Runs OAuth flow for each
+  - Authenticates all 8 providers from the supported catalog
+  - Runs provider auth flow for each
   - Asks for master passphrase (twice for confirmation)
   - Writes config + manifest
-  - **Acceptance:** Fresh install → init → all 3 providers authenticated
+  - **Acceptance:** Fresh install → init → all 8 providers authenticated and fixed 4-of-8 settings saved
 
-- [ ] **`keplr shard <file>`**
-  - Verifies file size <= 1GB
-  - Reads file
+- [ ] **`keplr shard <file-or-dir> [more_files_or_dirs...] [--delete-after-upload]`**
+  - Accepts one or more file or directory paths in a single invocation
+  - Works with shell-expanded patterns such as `*.mp4`
+  - Recursively expands provided directories into files before processing begins
+  - Processes files sequentially, one file at a time
+  - Verifies each file size <= 10GB
+  - Splits each file into sequential chunks of <= 1GB
+  - Reads and processes one chunk at a time
   - Prompts for passphrase
-  - Compresses with zstd
+  - Compresses each chunk with zstd
   - Derives key with Argon2id
-  - Encrypts with AES-256-GCM
-  - Fragments with Shamir 2-of-3
-  - Uploads 1 fragment to each provider (concurrent)
-  - Records in manifest
-  - Outputs file ID
-  - **Acceptance:** 50MB file → upload completes → file ID returned → files visible in each provider
+  - Encrypts each chunk with AES-256-GCM
+  - Fragments each encrypted chunk with Shamir 4-of-8
+  - Uploads 1 fragment per chunk to each of the 8 providers (concurrent per chunk)
+  - Records chunked fragment metadata for each successful file in manifest
+  - Stores a relative path name for files discovered through a directory input so recovery can recreate nested paths by default
+  - Outputs a file ID per successful file
+  - If `--delete-after-upload` is set, deletes each local source file only after all chunks upload and manifest recording succeed for that file
+  - Directory inputs are not deleted automatically; only successfully sharded source files are deleted
+  - If a file fails at any step, that source file is not deleted
+  - **Acceptance:** `keplr shard photos/ --delete-after-upload` recursively shards files under `photos/`, returns 1 file ID per successfully sharded file, and removes only the successfully sharded source files after all chunk groups succeed
 
 - [ ] **`keplr recover <file-id>`**
   - Looks up file in manifest
-  - Identifies fragment locations
-  - Downloads fragments (any 2 of 3)
-  - Verifies fragment hashes
+  - Identifies fragment locations for every chunk
+  - Downloads fragments for each chunk (any 4 of 8)
+  - Verifies fragment hashes per chunk
   - Prompts for passphrase
-  - Reconstructs encrypted blob via Shamir
+  - Reconstructs each encrypted chunk via Shamir
   - Derives key with Argon2id
-  - Decrypts with AES-256-GCM
-  - Decompresses with zstd
-  - Verifies file hash
+  - Decrypts each chunk with AES-256-GCM
+  - Decompresses each chunk with zstd
+  - Reassembles chunks in order
+  - Verifies full file hash
   - Writes to disk
-  - **Acceptance:** Recovered file exactly matches original (hash check)
+  - Recreates parent directories automatically when the stored backup name contains relative path components
+  - **Acceptance:** Recovered multi-chunk file exactly matches original (hash check)
 
 - [ ] **`keplr list`**
   - Queries manifest for active files
@@ -196,10 +217,10 @@
   - **Acceptance:** Shows all sharded files with correct info
 
 - [ ] **`keplr status`**
-  - Pings each configured provider
+  - Pings all 8 configured providers
   - Shows online/offline status
   - Shows used/total capacity
-  - **Acceptance:** Accurate status for all 3 providers
+  - **Acceptance:** Accurate status for all 8 providers
 
 ### Error Handling
 
@@ -221,10 +242,11 @@
 
 ### File Size Limits
 
-- [ ] **Reject files > 1GB**
-  - Check before reading
+- [ ] **Reject files > 10GB**
+  - Check before chunk processing begins
+  - Process files in chunks of <= 1GB
   - Clear error message
-  - **Acceptance:** 2GB file → error before any upload starts
+  - **Acceptance:** 12GB file → error before any upload starts
 
 ---
 
@@ -254,7 +276,7 @@
 
 - [ ] **Encryption roundtrip test**
 - [ ] **Wrong key decryption test**
-- [ ] **Shamir 2-of-3 reconstruction test**
+- [ ] **Shamir 4-of-8 reconstruction test**
 - [ ] **Below-threshold reconstruction fails test**
 - [ ] **KDF determinism test**
 
@@ -263,8 +285,40 @@
 - [ ] **End-to-end test: 1MB file**
 - [ ] **End-to-end test: 50MB file**
 - [ ] **End-to-end test: 500MB file**
-- [ ] **Resilience test: delete fragment from 1 provider, recover from other 2**
-- [ ] **Provider offline test: simulate by disconnecting network from 1 provider**
+- [ ] **Resilience test: delete fragments from up to 4 providers, recover from the remaining 4**
+- [ ] **Provider offline test: simulate by disconnecting 1-4 providers**
+
+### Extended Provider Integrations
+
+- [ ] **MEGA provider**
+  - Authenticate and persist credentials
+  - Upload/download fragment bytes
+  - Report used/total capacity
+  - **Acceptance:** 1MB upload/download roundtrip works through the `CloudProvider` trait
+
+- [ ] **Box provider**
+  - Authenticate and persist credentials
+  - Upload/download fragment bytes
+  - Report used/total capacity
+  - **Acceptance:** 1MB upload/download roundtrip works through the `CloudProvider` trait
+
+- [ ] **MediaFire provider**
+  - Authenticate and persist credentials
+  - Upload/download fragment bytes
+  - Report used/total capacity
+  - **Acceptance:** 1MB upload/download roundtrip works through the `CloudProvider` trait
+
+- [ ] **Yandex.Disk provider**
+  - Authenticate and persist credentials
+  - Upload/download fragment bytes
+  - Report used/total capacity
+  - **Acceptance:** 1MB upload/download roundtrip works through the `CloudProvider` trait
+
+- [ ] **Koofr provider**
+  - Authenticate and persist credentials
+  - Upload/download fragment bytes
+  - Report used/total capacity
+  - **Acceptance:** 1MB upload/download roundtrip works through the `CloudProvider` trait
 
 ---
 
@@ -280,14 +334,14 @@
 
 ---
 
-## v0.2.0: Explicitly NOT Now
+## v1.x Later: Explicitly NOT Now
 
-❌ `keplr delete <file-id>` command  
+❌ Standalone `keplr delete <file-id>` command  
 ❌ `keplr export-manifest` command  
 ❌ `keplr config add/remove <provider>` commands  
-❌ MEGA provider  
 ❌ S3-compatible providers  
-❌ Streaming for files > 1GB  
+❌ Arbitrary provider plugins outside the fixed catalog  
+❌ Streaming pipeline for files > 10GB  
 ❌ Passphrase caching (15 min timeout)  
 ❌ OS keychain integration  
 ❌ File versioning  
@@ -301,13 +355,13 @@
 ❌ Cloud sync of manifest  
 ❌ Windows support  
 
-**If you start building any of these, STOP. They're not v0.1.0.**
+**If you start building any of these, STOP. They're not in the v1 spec.**
 
 ---
 
 ## Definition of "Done"
 
-**v0.1.0 ships when:**
+**v1 ships when:**
 
 ```
 ✓ All P0 features work
@@ -315,7 +369,7 @@
 ✓ End-to-end test with 50MB file passes
 ✓ Resilience test passes (recover with 1 provider down)
 ✓ README is written
-✓ Code is committed and tagged v0.1.0
+✓ Code is committed and tagged for the v1 release
 ✓ You used it yourself for at least 1 real backup
 ```
 
@@ -336,7 +390,7 @@
 - No CI/CD set up
 - No automated integration tests
 
-**These are v0.2.0 problems. Ship first, polish later.**
+**These are later-version problems. Ship first, polish later.**
 
 ---
 
@@ -348,6 +402,6 @@
 **Saturday 11pm:** Two providers working ✅/❌  
 **Sunday noon:** Three providers working ✅/❌  
 **Sunday 6pm:** End-to-end test passes ✅/❌  
-**Sunday 9pm:** Tagged v0.1.0 ✅/❌  
+**Sunday 9pm:** Tagged v1 ✅/❌  
 
 If any milestone is missed, refer to WEEKEND_PRD.md "Stop Conditions" section.

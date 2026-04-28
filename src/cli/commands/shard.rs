@@ -28,16 +28,17 @@ enum ProcessOutcome {
     Skipped(String),
 }
 
+#[derive(Debug, Clone)]
+struct InputFile {
+    path: PathBuf,
+    display_name: String,
+}
+
 struct FileResult {
     outcome: ProcessOutcome,
 }
 
-pub async fn run(
-    inputs: Vec<PathBuf>,
-    threshold: u8,
-    total_shards: u8,
-    delete_after_upload: bool,
-) -> Result<()> {
+pub async fn run(inputs: Vec<PathBuf>, delete_after_upload: bool) -> Result<()> {
     if inputs.is_empty() {
         return Err(KeplrError::Config("at least one file path is required".to_string()).into());
     }
@@ -48,6 +49,8 @@ pub async fn run(
     }
 
     let config = Config::load_async(&config_file_path_async().await?).await?;
+    let threshold = config.default_threshold;
+    let total_shards = config.default_total_shards;
     if config.providers.len() < total_shards as usize {
         return Err(KeplrError::Config(format!(
             "not enough configured providers: have {}, need {}",
@@ -71,10 +74,10 @@ pub async fn run(
 
     let mut failures = 0usize;
     let mut results = Vec::new();
-    for file_path in files {
-        progress.set_message(format!("Preparing {}", file_path.display()));
+    for input_file in files {
+        progress.set_message(format!("Preparing {}", input_file.path.display()));
         match process_file(
-            &file_path,
+            &input_file,
             &passphrase,
             threshold,
             total_shards,
@@ -99,7 +102,11 @@ pub async fn run(
             }
             Err(err) => {
                 failures += 1;
-                progress.println(format!("Failed to shard {}: {}", file_path.display(), err));
+                progress.println(format!(
+                    "Failed to shard {}: {}",
+                    input_file.path.display(),
+                    err
+                ));
             }
         }
         progress.inc(1);
@@ -142,7 +149,7 @@ pub async fn run(
 
 #[allow(clippy::too_many_arguments)]
 async fn process_file(
-    file_path: &Path,
+    input_file: &InputFile,
     passphrase: &str,
     threshold: u8,
     total_shards: u8,
@@ -154,6 +161,7 @@ async fn process_file(
     progress: &ProgressBar,
 ) -> Result<ProcessOutcome> {
     let total_start = Instant::now();
+    let file_path = &input_file.path;
     verify_input_file(file_path).await?;
 
     let metadata = tokio::fs::metadata(file_path).await?;
@@ -190,7 +198,7 @@ async fn process_file(
     let fragmenter = Fragmenter::new(threshold, total_shards)?;
 
     let file_entry = FileEntry::new(
-        file_name.clone(),
+        input_file.display_name.clone(),
         file_size,
         file_hash,
         threshold,
@@ -362,7 +370,7 @@ async fn hash_file(file_path: &Path) -> Result<String> {
     Ok(hex::encode(hasher.finalize()))
 }
 
-fn expand_input_paths(inputs: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
+fn expand_input_paths(inputs: Vec<PathBuf>) -> Result<Vec<InputFile>> {
     let mut expanded = Vec::new();
     let mut seen = HashSet::new();
 
@@ -374,26 +382,82 @@ fn expand_input_paths(inputs: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
                 return Err(KeplrError::NotFound(pattern.into_owned()).into());
             }
             for path in matches {
-                push_unique_path(&mut expanded, &mut seen, path)?;
+                push_input_path(&mut expanded, &mut seen, path, None)?;
             }
         } else {
-            push_unique_path(&mut expanded, &mut seen, input)?;
+            push_input_path(&mut expanded, &mut seen, input, None)?;
         }
     }
 
     Ok(expanded)
 }
 
-fn push_unique_path(
-    expanded: &mut Vec<PathBuf>,
+fn push_input_path(
+    expanded: &mut Vec<InputFile>,
     seen: &mut HashSet<PathBuf>,
     path: PathBuf,
+    relative_root: Option<&Path>,
 ) -> Result<()> {
     let canonical = std::fs::canonicalize(&path).map_err(KeplrError::File)?;
+    let metadata = std::fs::metadata(&canonical).map_err(KeplrError::File)?;
+
+    if metadata.is_dir() {
+        collect_directory_files(
+            expanded,
+            seen,
+            &canonical,
+            relative_root.unwrap_or(&canonical),
+        )?;
+        return Ok(());
+    }
+
     if seen.insert(canonical) {
-        expanded.push(path);
+        let display_name = relative_root
+            .and_then(|root| path.strip_prefix(root).ok())
+            .map(normalize_display_name)
+            .unwrap_or_else(|| default_display_name(&path));
+        expanded.push(InputFile { path, display_name });
     }
     Ok(())
+}
+
+fn collect_directory_files(
+    expanded: &mut Vec<InputFile>,
+    seen: &mut HashSet<PathBuf>,
+    directory: &Path,
+    root: &Path,
+) -> Result<()> {
+    let mut entries = std::fs::read_dir(directory)
+        .map_err(KeplrError::File)?
+        .collect::<std::io::Result<Vec<_>>>()
+        .map_err(KeplrError::File)?;
+    entries.sort_by_key(|entry| entry.path());
+
+    for entry in entries {
+        let path = entry.path();
+        let metadata = entry.metadata().map_err(KeplrError::File)?;
+        if metadata.is_dir() {
+            collect_directory_files(expanded, seen, &path, root)?;
+        } else if metadata.is_file() {
+            push_input_path(expanded, seen, path, Some(root))?;
+        }
+    }
+
+    Ok(())
+}
+
+fn default_display_name(path: &Path) -> String {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| path.to_string_lossy().into_owned())
+}
+
+fn normalize_display_name(path: &Path) -> String {
+    path.components()
+        .map(|component| component.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 fn has_glob_pattern(input: &str) -> bool {
@@ -435,10 +499,7 @@ fn expand_pattern(pattern: &Path) -> Result<Vec<PathBuf>> {
     }
 
     current.sort();
-    Ok(current
-        .into_iter()
-        .filter(|path| path.is_file())
-        .collect::<Vec<_>>())
+    Ok(current)
 }
 
 fn wildcard_match(pattern: &str, candidate: &str) -> bool {
@@ -518,6 +579,35 @@ mod tests {
         .unwrap();
 
         std::env::set_current_dir(original_dir).unwrap();
+
+        assert_eq!(expanded.len(), 1);
+        assert_eq!(expanded[0].display_name, "archive.txt");
+    }
+
+    #[test]
+    fn expand_input_paths_recurses_directories_with_relative_names() {
+        let dir = tempdir().unwrap();
+        let nested_dir = dir.path().join("photos/2026");
+        std::fs::create_dir_all(&nested_dir).unwrap();
+        std::fs::write(dir.path().join("photos/root.txt"), "root").unwrap();
+        std::fs::write(nested_dir.join("trip.txt"), "trip").unwrap();
+
+        let expanded = expand_input_paths(vec![dir.path().join("photos")]).unwrap();
+
+        assert_eq!(expanded.len(), 2);
+        assert_eq!(expanded[0].display_name, "2026/trip.txt");
+        assert_eq!(expanded[1].display_name, "root.txt");
+    }
+
+    #[test]
+    fn expand_input_paths_deduplicates_directory_and_direct_file_overlap() {
+        let dir = tempdir().unwrap();
+        let nested_dir = dir.path().join("docs");
+        std::fs::create_dir_all(&nested_dir).unwrap();
+        let file_path = nested_dir.join("note.txt");
+        std::fs::write(&file_path, "note").unwrap();
+
+        let expanded = expand_input_paths(vec![dir.path().join("docs"), file_path]).unwrap();
 
         assert_eq!(expanded.len(), 1);
     }

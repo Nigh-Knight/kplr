@@ -33,6 +33,11 @@ pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
     println!("Recovering {}...", file_entry.original_name);
 
     let output_path = output.unwrap_or_else(|| PathBuf::from(&file_entry.original_name));
+    if let Some(parent) = output_path.parent() {
+        if !parent.as_os_str().is_empty() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+    }
     if tokio::fs::try_exists(&output_path).await? {
         let overwrite = Confirm::new()
             .with_prompt(format!(
