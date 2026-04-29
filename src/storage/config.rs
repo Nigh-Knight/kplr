@@ -6,8 +6,22 @@ use serde::{Deserialize, Serialize};
 use crate::error::{KeplrError, Result};
 
 const DEFAULT_MAX_FILE_SIZE: u64 = 10_737_418_240;
-const DEFAULT_CHUNK_SIZE: u64 = 67_108_864;
+const DEFAULT_CHUNK_SIZE: u64 = 1_073_741_824;
+const LEGACY_CHUNK_SIZE: u64 = 67_108_864;
 const LEGACY_ONE_GIB: u64 = 1_073_741_824;
+const LEGACY_THRESHOLD: u8 = 2;
+const LEGACY_TOTAL_SHARDS: u8 = 3;
+const PREVIOUS_TOTAL_SHARDS: u8 = 8;
+
+pub const FIXED_PROVIDER_CATALOG: [&str; 6] = [
+    "google_drive",
+    "dropbox",
+    "onedrive",
+    "mega",
+    "yandex_disk",
+    "koofr",
+];
+pub const ACTIVE_TOTAL_SHARDS: u8 = FIXED_PROVIDER_CATALOG.len() as u8;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -24,13 +38,12 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             version: "0.1.0".to_string(),
-            providers: vec![
-                "google_drive".to_string(),
-                "dropbox".to_string(),
-                "onedrive".to_string(),
-            ],
-            default_threshold: 2,
-            default_total_shards: 3,
+            providers: FIXED_PROVIDER_CATALOG
+                .iter()
+                .map(|provider| (*provider).to_string())
+                .collect(),
+            default_threshold: 4,
+            default_total_shards: ACTIVE_TOTAL_SHARDS,
             max_file_size: DEFAULT_MAX_FILE_SIZE,
             chunk_size: DEFAULT_CHUNK_SIZE,
         }
@@ -96,8 +109,33 @@ impl Config {
             self.max_file_size = DEFAULT_MAX_FILE_SIZE;
         }
 
-        if self.chunk_size == 0 || self.chunk_size == LEGACY_ONE_GIB {
+        if self.chunk_size == 0 || self.chunk_size == LEGACY_CHUNK_SIZE {
             self.chunk_size = DEFAULT_CHUNK_SIZE;
+        }
+
+        if self.default_threshold == LEGACY_THRESHOLD
+            && self.default_total_shards == LEGACY_TOTAL_SHARDS
+        {
+            self.default_threshold = 4;
+            self.default_total_shards = ACTIVE_TOTAL_SHARDS;
+        }
+
+        if self.default_total_shards == PREVIOUS_TOTAL_SHARDS {
+            self.default_total_shards = ACTIVE_TOTAL_SHARDS;
+        }
+
+        let active_set = FIXED_PROVIDER_CATALOG
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>();
+        self.providers
+            .retain(|provider| active_set.contains(provider.as_str()));
+
+        if self.providers.len() < FIXED_PROVIDER_CATALOG.len() {
+            self.providers = FIXED_PROVIDER_CATALOG
+                .iter()
+                .map(|provider| (*provider).to_string())
+                .collect();
         }
     }
 }
@@ -140,7 +178,10 @@ pub async fn manifest_path_async() -> Result<PathBuf> {
 mod tests {
     use tempfile::tempdir;
 
-    use super::{Config, DEFAULT_CHUNK_SIZE, DEFAULT_MAX_FILE_SIZE};
+    use super::{
+        Config, ACTIVE_TOTAL_SHARDS, DEFAULT_CHUNK_SIZE, DEFAULT_MAX_FILE_SIZE,
+        FIXED_PROVIDER_CATALOG,
+    };
 
     #[test]
     fn default_config_has_expected_values() {
@@ -149,10 +190,13 @@ mod tests {
         assert_eq!(config.version, "0.1.0");
         assert_eq!(
             config.providers,
-            vec!["google_drive", "dropbox", "onedrive"]
+            FIXED_PROVIDER_CATALOG
+                .iter()
+                .map(|provider| (*provider).to_string())
+                .collect::<Vec<_>>()
         );
-        assert_eq!(config.default_threshold, 2);
-        assert_eq!(config.default_total_shards, 3);
+        assert_eq!(config.default_threshold, 4);
+        assert_eq!(config.default_total_shards, ACTIVE_TOTAL_SHARDS);
         assert_eq!(config.max_file_size, DEFAULT_MAX_FILE_SIZE);
         assert_eq!(config.chunk_size, DEFAULT_CHUNK_SIZE);
     }
@@ -191,7 +235,7 @@ providers = ["google_drive", "dropbox", "onedrive"]
 default_threshold = 2
 default_total_shards = 3
 max_file_size = 1073741824
-chunk_size = 1073741824
+chunk_size = 67108864
 "#,
         )
         .unwrap();
@@ -200,5 +244,43 @@ chunk_size = 1073741824
 
         assert_eq!(loaded.max_file_size, DEFAULT_MAX_FILE_SIZE);
         assert_eq!(loaded.chunk_size, DEFAULT_CHUNK_SIZE);
+        assert_eq!(loaded.default_threshold, 4);
+        assert_eq!(loaded.default_total_shards, ACTIVE_TOTAL_SHARDS);
+        assert_eq!(
+            loaded.providers,
+            FIXED_PROVIDER_CATALOG
+                .iter()
+                .map(|provider| (*provider).to_string())
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn load_removes_box_and_mediafire_from_old_catalog() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(
+            &path,
+            r#"
+version = "0.1.0"
+providers = ["google_drive", "dropbox", "onedrive", "mega", "box", "mediafire", "yandex_disk", "koofr"]
+default_threshold = 4
+default_total_shards = 8
+max_file_size = 10737418240
+chunk_size = 1073741824
+"#,
+        )
+        .unwrap();
+
+        let loaded = Config::load(&path).unwrap();
+
+        assert_eq!(loaded.default_total_shards, ACTIVE_TOTAL_SHARDS);
+        assert_eq!(
+            loaded.providers,
+            FIXED_PROVIDER_CATALOG
+                .iter()
+                .map(|provider| (*provider).to_string())
+                .collect::<Vec<_>>()
+        );
     }
 }

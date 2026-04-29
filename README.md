@@ -4,7 +4,7 @@ Encrypted distributed backup using Shamir's Secret Sharing.
 
 ## What is keplr?
 
-`keplr` is a CLI tool that backs up a file by compressing it, encrypting it, splitting the encrypted blob into shards, and storing those shards across multiple cloud providers. The design goal is simple resilience: no single provider holds the full backup, but any 4 of the 8 shards can reconstruct it. Metadata stays local in a SQLite manifest so the tool can track files and fragment locations. This is a scope-locked MVP intended for personal use.
+`keplr` is a CLI tool that backs up a file by compressing it, encrypting it, splitting the encrypted blob into shards, and storing those shards across multiple cloud providers. The design goal is simple resilience: no single provider holds the full backup, but any 4 of the 6 shards can reconstruct it. Metadata stays local in a SQLite manifest so the tool can track files and fragment locations. This is a scope-locked MVP intended for personal use.
 
 ## Status
 
@@ -49,16 +49,16 @@ keplr recover <file-id>
 - Files larger than 1GB are split into sequential chunks of up to 1GB.
 - The compressed bytes of each chunk are encrypted with AES-256-GCM.
 - The encryption key is derived from your passphrase with Argon2id.
-- Each encrypted chunk is split with Shamir's Secret Sharing using a 4-of-8 layout.
-- Every backup is distributed across all 8 supported providers.
-- The supported provider catalog is Google Drive, Dropbox, OneDrive, MEGA, Box, MediaFire, Yandex.Disk, and Koofr.
+- Each encrypted chunk is split with Shamir's Secret Sharing using a 4-of-6 layout.
+- Every backup is distributed across all 6 supported providers.
+- The supported provider catalog is Google Drive, Dropbox, OneDrive, MEGA, Yandex.Disk, and Koofr.
 - A local SQLite manifest tracks file, chunk, and fragment metadata.
 
 ## Limitations
 
 - 10GB maximum logical file size
 - 1GB maximum per chunk
-- 8 providers required for the full backup layout
+- 6 providers required for the full backup layout
 - CLI only, no GUI
 - Linux and macOS only
 

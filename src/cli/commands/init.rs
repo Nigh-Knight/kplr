@@ -85,8 +85,10 @@ pub async fn run() -> Result<()> {
         println!(
             "{}",
             format!(
-                "Sharding still requires all 8 providers. Connected: {}/8.",
-                authenticated_providers.len()
+                "Sharding still requires all {} providers. Connected: {}/{}.",
+                FIXED_PROVIDER_CATALOG.len(),
+                authenticated_providers.len(),
+                FIXED_PROVIDER_CATALOG.len()
             )
             .yellow()
         );
@@ -271,8 +273,8 @@ mod tests {
     #[test]
     fn provider_label_marks_saved_but_unreachable_provider() {
         assert_eq!(
-            provider_label(&ProviderState::saved("box".to_string(), false)),
-            "box (configured)"
+            provider_label(&ProviderState::saved("mega".to_string(), false)),
+            "mega (configured)"
         );
     }
 
