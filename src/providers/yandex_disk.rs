@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use dialoguer::{theme::ColorfulTheme, Password};
 use reqwest::header::AUTHORIZATION;
 use reqwest::{Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,12 @@ pub struct YandexDiskProvider {
 impl YandexDiskProvider {
     pub async fn new() -> Result<Self> {
         let secrets: YandexDiskSecrets = load_secret_async(SECRET_FILE).await?;
+        if secrets.api_token.trim().is_empty() {
+            return Err(KeplrError::AuthFailed {
+                provider: PROVIDER_NAME.to_string(),
+            });
+        }
+
         Ok(Self {
             api_token: secrets.api_token,
             http_client: Client::new(),
@@ -39,12 +46,35 @@ impl YandexDiskProvider {
             return Ok(provider);
         }
 
-        let api_token = std::env::var(ENV_TOKEN).map_err(|_| KeplrError::AuthFailed {
-            provider: PROVIDER_NAME.to_string(),
-        })?;
+        let api_token = Self::prompt_or_load_token()?;
         let secrets = YandexDiskSecrets { api_token };
         save_secret_async(SECRET_FILE, &secrets).await?;
         Self::new().await
+    }
+
+    fn prompt_or_load_token() -> Result<String> {
+        if let Ok(api_token) = std::env::var(ENV_TOKEN) {
+            return Self::validate_token(api_token);
+        }
+
+        let api_token = Password::with_theme(&ColorfulTheme::default())
+            .with_prompt("Yandex.Disk OAuth token")
+            .interact()
+            .map_err(anyhow::Error::from)
+            .map_err(KeplrError::Other)?;
+
+        Self::validate_token(api_token)
+    }
+
+    fn validate_token(api_token: String) -> Result<String> {
+        let api_token = api_token.trim().to_string();
+        if api_token.is_empty() {
+            return Err(KeplrError::AuthFailed {
+                provider: PROVIDER_NAME.to_string(),
+            });
+        }
+
+        Ok(api_token)
     }
 
     async fn create_dir_if_missing(&self) -> Result<()> {
@@ -208,5 +238,23 @@ impl CloudProvider for YandexDiskProvider {
             .await
             .map_err(|err| Self::provider_error(err.to_string()))?;
         Ok(response.status().is_success() || response.status() == StatusCode::NOT_FOUND)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::YandexDiskProvider;
+
+    #[test]
+    fn validate_token_trims_non_empty_token() {
+        assert_eq!(
+            YandexDiskProvider::validate_token(" token-value \n".to_string()).unwrap(),
+            "token-value"
+        );
+    }
+
+    #[test]
+    fn validate_token_rejects_empty_token() {
+        assert!(YandexDiskProvider::validate_token(" \n".to_string()).is_err());
     }
 }
