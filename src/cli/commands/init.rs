@@ -2,7 +2,7 @@ use anyhow::Result;
 use colored::Colorize;
 use dialoguer::{theme::ColorfulTheme, Confirm, MultiSelect, Password};
 
-use crate::providers::{authenticate_provider, provider_secret_file};
+use crate::providers::{authenticate_provider, load_provider, provider_secret_file};
 use crate::storage::config::{
     config_dir_async, config_file_path_async, manifest_path_async, Config, FIXED_PROVIDER_CATALOG,
 };
@@ -27,12 +27,16 @@ pub async fn run() -> Result<()> {
     println!("This will configure your backup providers and local manifest.");
     println!("Space toggles providers. Enter confirms the selection.");
 
-    let connected_providers = detect_connected_providers().await?;
-    let selected_providers = prompt_for_provider_selection(&connected_providers)?;
+    let provider_states = detect_provider_states().await?;
+    let selected_providers = prompt_for_provider_selection(&provider_states)?;
 
     for provider in FIXED_PROVIDER_CATALOG {
         let provider_name = (*provider).to_string();
-        let was_connected = connected_providers.contains(&provider_name);
+        let was_connected = provider_states
+            .iter()
+            .find(|state| state.name == provider_name)
+            .map(ProviderState::is_saved)
+            .unwrap_or(false);
         let should_be_connected = selected_providers.contains(&provider_name);
 
         match (was_connected, should_be_connected) {
@@ -56,7 +60,12 @@ pub async fn run() -> Result<()> {
         }
     }
 
-    let authenticated_providers = detect_connected_providers().await?;
+    let authenticated_providers = detect_provider_states()
+        .await?
+        .into_iter()
+        .filter(ProviderState::is_saved)
+        .map(|state| state.name)
+        .collect::<Vec<_>>();
 
     let passphrase = prompt_for_passphrase()?;
     println!(
@@ -97,33 +106,34 @@ pub async fn run() -> Result<()> {
     Ok(())
 }
 
-async fn detect_connected_providers() -> Result<Vec<String>> {
-    let mut connected = Vec::new();
+async fn detect_provider_states() -> Result<Vec<ProviderState>> {
+    let mut states = Vec::new();
 
     for provider in FIXED_PROVIDER_CATALOG {
         let secret_file = provider_secret_file(provider)?;
         let secret_path = secret_file_path_async(secret_file).await?;
         if tokio::fs::try_exists(&secret_path).await? {
-            connected.push(provider.to_string());
+            let connected = match load_provider(provider).await {
+                Ok(client) => client.ping().await.unwrap_or(false),
+                Err(_) => false,
+            };
+            states.push(ProviderState::saved(provider.to_string(), connected));
+        } else {
+            states.push(ProviderState::missing(provider.to_string()));
         }
     }
 
-    Ok(connected)
+    Ok(states)
 }
 
-fn prompt_for_provider_selection(connected_providers: &[String]) -> Result<Vec<String>> {
-    let items = FIXED_PROVIDER_CATALOG
+fn prompt_for_provider_selection(provider_states: &[ProviderState]) -> Result<Vec<String>> {
+    let items = provider_states
         .iter()
-        .map(|provider| {
-            provider_label(
-                provider,
-                connected_providers.contains(&provider.to_string()),
-            )
-        })
+        .map(provider_label)
         .collect::<Vec<_>>();
-    let defaults = FIXED_PROVIDER_CATALOG
+    let defaults = provider_states
         .iter()
-        .map(|provider| connected_providers.contains(&provider.to_string()))
+        .map(ProviderState::is_saved)
         .collect::<Vec<_>>();
 
     let selected_indexes = MultiSelect::with_theme(&ColorfulTheme::default())
@@ -134,15 +144,15 @@ fn prompt_for_provider_selection(connected_providers: &[String]) -> Result<Vec<S
 
     Ok(selected_indexes
         .into_iter()
-        .map(|index| FIXED_PROVIDER_CATALOG[index].to_string())
+        .map(|index| provider_states[index].name.clone())
         .collect())
 }
 
-fn provider_label(provider: &str, connected: bool) -> String {
-    if connected {
-        format!("{provider} (connected)")
-    } else {
-        format!("{provider} (not connected)")
+fn provider_label(state: &ProviderState) -> String {
+    match (state.saved, state.connected) {
+        (true, true) => format!("{} (connected)", state.name),
+        (true, false) => format!("{} (configured)", state.name),
+        (false, _) => format!("{} (not connected)", state.name),
     }
 }
 
@@ -202,9 +212,38 @@ fn passphrase_strength(passphrase: &str) -> &'static str {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ProviderState {
+    name: String,
+    saved: bool,
+    connected: bool,
+}
+
+impl ProviderState {
+    fn saved(name: String, connected: bool) -> Self {
+        Self {
+            name,
+            saved: true,
+            connected,
+        }
+    }
+
+    fn missing(name: String) -> Self {
+        Self {
+            name,
+            saved: false,
+            connected: false,
+        }
+    }
+
+    fn is_saved(&self) -> bool {
+        self.saved
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{format_provider_summary, passphrase_strength, provider_label};
+    use super::{format_provider_summary, passphrase_strength, provider_label, ProviderState};
 
     #[test]
     fn short_simple_passphrase_is_weak() {
@@ -224,10 +263,25 @@ mod tests {
     #[test]
     fn provider_label_marks_connected_provider() {
         assert_eq!(
-            provider_label("google_drive", true),
+            provider_label(&ProviderState::saved("google_drive".to_string(), true)),
             "google_drive (connected)"
         );
-        assert_eq!(provider_label("mega", false), "mega (not connected)");
+    }
+
+    #[test]
+    fn provider_label_marks_saved_but_unreachable_provider() {
+        assert_eq!(
+            provider_label(&ProviderState::saved("box".to_string(), false)),
+            "box (configured)"
+        );
+    }
+
+    #[test]
+    fn provider_label_marks_missing_provider() {
+        assert_eq!(
+            provider_label(&ProviderState::missing("mega".to_string())),
+            "mega (not connected)"
+        );
     }
 
     #[test]
