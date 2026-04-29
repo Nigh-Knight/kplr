@@ -23,6 +23,13 @@ From source:
 cargo install --path .
 ```
 
+Initialize bundled third-party sources when you need Mega support:
+
+```bash
+git submodule update --init --recursive
+scripts/build_megacmd.sh
+```
+
 ## Quick Start
 
 ```bash
@@ -58,6 +65,13 @@ keplr recover <file-id>
 - Config: `~/.config/keplr/config.toml`
 - Manifest: `~/.config/keplr/manifest.db`
 - Secrets: `~/.config/keplr/secrets/`
+
+## Mega Packaging
+
+- `MEGAcmd` is vendored as the `third_party/MEGAcmd` git submodule.
+- `scripts/build_megacmd.sh` builds and installs the upstream binaries under `vendor/megacmd/<platform>/`.
+- The Mega provider looks for bundled `mega-*` binaries in `vendor/megacmd/<platform>/bin`, then `vendor/megacmd/bin`, then `libexec/megacmd/bin`, and finally falls back to `PATH`.
+- Override discovery with `KEPLR_MEGACMD_BIN_DIR` if you need a custom install location.
 
 ## Roadmap
 

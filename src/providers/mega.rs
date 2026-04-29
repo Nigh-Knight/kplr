@@ -1,3 +1,4 @@
+use std::env;
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
@@ -15,6 +16,7 @@ const SECRET_FILE: &str = "mega.json";
 const ENV_TOKEN: &str = "KEPLR_MEGA_API_TOKEN";
 const ENV_EMAIL: &str = "KEPLR_MEGA_EMAIL";
 const ENV_PASSWORD: &str = "KEPLR_MEGA_PASSWORD";
+const ENV_BIN_DIR: &str = "KEPLR_MEGACMD_BIN_DIR";
 const REMOTE_DIR: &str = "/Root/keplr";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -156,7 +158,7 @@ impl MegaProvider {
             .map(|arg| arg.as_ref().to_string())
             .collect::<Vec<_>>();
 
-        let mut command = Command::new(program);
+        let mut command = Command::new(Self::resolve_command_path(program));
         command.args(&args_vec);
 
         command.output().await.map_err(|err| {
@@ -164,6 +166,64 @@ impl MegaProvider {
                 "failed to run {program} (is MEGAcmd installed?): {err}"
             ))
         })
+    }
+
+    fn resolve_command_path(program: &str) -> PathBuf {
+        if let Some(command) = Self::vendored_command_path(program) {
+            return command;
+        }
+
+        PathBuf::from(program)
+    }
+
+    fn vendored_command_path(program: &str) -> Option<PathBuf> {
+        let mut candidates = Vec::new();
+
+        if let Ok(bin_dir) = env::var(ENV_BIN_DIR) {
+            let path = PathBuf::from(bin_dir);
+            if !path.as_os_str().is_empty() {
+                candidates.push(path);
+            }
+        }
+
+        if let Ok(exe) = env::current_exe() {
+            for ancestor in exe.ancestors().skip(1).take(4) {
+                candidates.push(ancestor.join("libexec").join("megacmd").join("bin"));
+                candidates.push(ancestor.join("vendor").join("megacmd").join("bin"));
+                candidates.push(
+                    ancestor
+                        .join("vendor")
+                        .join("megacmd")
+                        .join(Self::platform_dir_name())
+                        .join("bin"),
+                );
+            }
+        }
+
+        for bin_dir in candidates {
+            let command = bin_dir.join(program);
+            if command.is_file() {
+                return Some(command);
+            }
+        }
+
+        None
+    }
+
+    fn platform_dir_name() -> &'static str {
+        match env::consts::ARCH {
+            "x86_64" => match env::consts::OS {
+                "linux" => "linux-x86_64",
+                "macos" => "macos-x86_64",
+                _ => "unknown",
+            },
+            "aarch64" => match env::consts::OS {
+                "linux" => "linux-aarch64",
+                "macos" => "macos-aarch64",
+                _ => "unknown",
+            },
+            _ => "unknown",
+        }
     }
 
     async fn write_temp_file(&self, file_name: &str, data: &[u8]) -> Result<PathBuf> {
@@ -207,6 +267,37 @@ impl MegaProvider {
             provider: PROVIDER_NAME.to_string(),
             message,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use tempfile::tempdir;
+
+    use super::{MegaProvider, ENV_BIN_DIR};
+
+    #[test]
+    fn vendored_command_path_uses_override_dir() {
+        let dir = tempdir().unwrap();
+        let command = dir.path().join("mega-whoami");
+        fs::write(&command, b"#!/bin/sh\n").unwrap();
+
+        std::env::set_var(ENV_BIN_DIR, dir.path());
+        let resolved = MegaProvider::vendored_command_path("mega-whoami");
+        std::env::remove_var(ENV_BIN_DIR);
+
+        assert_eq!(resolved, Some(command));
+    }
+
+    #[test]
+    fn resolve_command_path_falls_back_to_program_name() {
+        std::env::remove_var(ENV_BIN_DIR);
+        assert_eq!(
+            MegaProvider::resolve_command_path("mega-ls"),
+            std::path::PathBuf::from("mega-ls")
+        );
     }
 }
 

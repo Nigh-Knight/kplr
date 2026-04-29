@@ -1,6 +1,7 @@
 /target
 /Cargo.lock
 /debug
+/vendor/megacmd/
 
 # Rust tooling
 **/*.rs.bk

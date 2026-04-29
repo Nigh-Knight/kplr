@@ -1,0 +1,3 @@
+[submodule "third_party/MEGAcmd"]
+	path = third_party/MEGAcmd
+	url = https://github.com/meganz/MEGAcmd.git
