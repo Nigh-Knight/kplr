@@ -1,6 +1,6 @@
 use anyhow::Result;
 use colored::Colorize;
-use dialoguer::{theme::ColorfulTheme, MultiSelect, Password};
+use dialoguer::{theme::ColorfulTheme, MultiSelect};
 use indicatif::{ProgressBar, ProgressStyle};
 
 use crate::providers::{authenticate_provider, load_provider, provider_secret_file};
@@ -57,12 +57,6 @@ pub async fn run() -> Result<()> {
         .filter(ProviderState::is_saved)
         .map(|state| state.name)
         .collect::<Vec<_>>();
-
-    let passphrase = prompt_for_passphrase()?;
-    println!(
-        "Passphrase strength: {}",
-        passphrase_strength(&passphrase).yellow()
-    );
 
     existing_config.providers = authenticated_providers.clone();
     existing_config.save_async(&config_path).await?;
@@ -170,50 +164,6 @@ fn format_provider_summary(providers: &[String]) -> String {
     }
 }
 
-fn prompt_for_passphrase() -> Result<String> {
-    loop {
-        let passphrase = Password::new()
-            .report(false)
-            .with_prompt("Master passphrase")
-            .with_confirmation("Confirm master passphrase", "Passphrases do not match.")
-            .interact()?;
-
-        if passphrase.len() < 12 {
-            println!("{}", "Passphrase must be at least 12 characters.".red());
-            continue;
-        }
-
-        println!("Master passphrase: {}", "*".repeat(passphrase.len()));
-        return Ok(passphrase);
-    }
-}
-
-fn passphrase_strength(passphrase: &str) -> &'static str {
-    let mut score = 0;
-
-    if passphrase.len() >= 16 {
-        score += 1;
-    }
-    if passphrase.chars().any(|ch| ch.is_ascii_lowercase()) {
-        score += 1;
-    }
-    if passphrase.chars().any(|ch| ch.is_ascii_uppercase()) {
-        score += 1;
-    }
-    if passphrase.chars().any(|ch| ch.is_ascii_digit()) {
-        score += 1;
-    }
-    if passphrase.chars().any(|ch| !ch.is_ascii_alphanumeric()) {
-        score += 1;
-    }
-
-    match score {
-        0..=2 => "weak",
-        3..=4 => "medium",
-        _ => "strong",
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ProviderState {
     name: String,
@@ -245,22 +195,7 @@ impl ProviderState {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_provider_summary, passphrase_strength, provider_label, ProviderState};
-
-    #[test]
-    fn short_simple_passphrase_is_weak() {
-        assert_eq!(passphrase_strength("abcdefghijkl"), "weak");
-    }
-
-    #[test]
-    fn mixed_passphrase_is_medium() {
-        assert_eq!(passphrase_strength("Abcdefghijk1"), "medium");
-    }
-
-    #[test]
-    fn long_complex_passphrase_is_strong() {
-        assert_eq!(passphrase_strength("Abcdefghijk1!mnop"), "strong");
-    }
+    use super::{format_provider_summary, provider_label, ProviderState};
 
     #[test]
     fn provider_label_marks_connected_provider() {

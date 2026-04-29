@@ -3,13 +3,14 @@ use std::path::PathBuf;
 use anyhow::Result;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use colored::Colorize;
-use dialoguer::{Confirm, Password};
+use dialoguer::Confirm;
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use tokio::io::AsyncWriteExt;
 use tokio::task::JoinSet;
 
+use crate::cli::prompts::prompt_masked_passphrase;
 use crate::crypto::compression;
 use crate::crypto::encryption::Cipher;
 use crate::crypto::fragmentation::Fragmenter;
@@ -51,7 +52,7 @@ pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
         }
     }
 
-    let passphrase = Password::new().with_prompt("Passphrase").interact()?;
+    let passphrase = prompt_masked_passphrase("Passphrase")?;
 
     println!("Downloading fragments...");
     let multi_progress = MultiProgress::new();

@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod prompts;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};

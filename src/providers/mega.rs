@@ -2,6 +2,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
+use indicatif::{ProgressBar, ProgressStyle};
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 use tokio::sync::mpsc::UnboundedSender;
@@ -236,15 +237,25 @@ impl MegaProvider {
 
         let build_script = Self::build_script_path()?;
         let platform = Self::platform_dir_name().to_string();
-        println!("MEGAcmd not found. Building vendored MEGAcmd...");
+        let progress = ProgressBar::new_spinner();
+        progress.set_style(
+            ProgressStyle::with_template("{spinner:.green} {msg}")
+                .map_err(anyhow::Error::from)
+                .map_err(KeplrError::Other)?,
+        );
+        progress.set_message("Installing vendored MEGAcmd");
+        progress.enable_steady_tick(std::time::Duration::from_millis(100));
 
         let output = Command::new(&build_script)
             .arg(&platform)
             .output()
             .await
             .map_err(|err| {
+                progress.finish_and_clear();
                 Self::provider_error(format!("failed to run {}: {err}", build_script.display()))
             })?;
+
+        progress.finish_and_clear();
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);

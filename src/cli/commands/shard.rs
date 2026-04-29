@@ -5,13 +5,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use dialoguer::Password;
 use indicatif::{ProgressBar, ProgressStyle};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt;
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
+use crate::cli::prompts::prompt_masked_passphrase;
 use crate::crypto::compression;
 use crate::crypto::encryption::Cipher;
 use crate::crypto::fragmentation::Fragmenter;
@@ -64,7 +64,7 @@ pub async fn run(inputs: Vec<PathBuf>, delete_after_upload: bool) -> Result<()> 
         .map_err(|_| KeplrError::Config("chunk size exceeds platform limits".to_string()))?;
     let active_providers = config.providers[..total_shards as usize].to_vec();
     let manifest_db_path = manifest_path_async().await?;
-    let passphrase = Password::new().with_prompt("Passphrase").interact()?;
+    let passphrase = prompt_masked_passphrase("Passphrase")?;
     let progress = ProgressBar::new(files.len() as u64);
     progress.set_style(
         ProgressStyle::with_template("{spinner:.green} [{pos}/{len}] {msg}")

@@ -31,6 +31,23 @@ if [[ ! -d "$SUBMODULE_DIR" ]]; then
   exit 1
 fi
 
+if ! command -v git >/dev/null 2>&1; then
+  echo "git is required to initialize vendored MEGAcmd submodules" >&2
+  exit 1
+fi
+
+if ! command -v cmake >/dev/null 2>&1; then
+  echo "cmake is required to build vendored MEGAcmd" >&2
+  exit 1
+fi
+
+if ! command -v c++ >/dev/null 2>&1 && ! command -v g++ >/dev/null 2>&1 && ! command -v clang++ >/dev/null 2>&1; then
+  echo "a C++ compiler is required to build vendored MEGAcmd" >&2
+  exit 1
+fi
+
+git -C "$SUBMODULE_DIR" submodule update --init --recursive
+
 mkdir -p "$INSTALL_DIR"
 
 cmake -S "$SUBMODULE_DIR" -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR"
