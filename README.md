@@ -30,6 +30,8 @@ git submodule update --init --recursive
 scripts/build_megacmd.sh
 ```
 
+If you select `mega` during `keplr init` and no usable `mega-*` binaries are present, keplr will attempt to run `scripts/build_megacmd.sh` automatically before authenticating Mega.
+
 ## Quick Start
 
 ```bash
@@ -70,6 +72,7 @@ keplr recover <file-id>
 
 - `MEGAcmd` is vendored as the `third_party/MEGAcmd` git submodule.
 - `scripts/build_megacmd.sh` builds and installs the upstream binaries under `vendor/megacmd/<platform>/`.
+- Selecting `mega` during `keplr init` triggers that build automatically when no bundled or system `mega-*` commands are available.
 - The Mega provider looks for bundled `mega-*` binaries in `vendor/megacmd/<platform>/bin`, then `vendor/megacmd/bin`, then `libexec/megacmd/bin`, and finally falls back to `PATH`.
 - Override discovery with `KEPLR_MEGACMD_BIN_DIR` if you need a custom install location.
 

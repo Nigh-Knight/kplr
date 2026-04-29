@@ -57,6 +57,8 @@ impl MegaProvider {
     }
 
     pub async fn authenticate() -> Result<Self> {
+        Self::ensure_megacmd_available().await?;
+
         if let Ok(provider) = Self::new().await {
             return Ok(provider);
         }
@@ -169,11 +171,15 @@ impl MegaProvider {
     }
 
     fn resolve_command_path(program: &str) -> PathBuf {
-        if let Some(command) = Self::vendored_command_path(program) {
+        if let Some(command) = Self::command_path(program) {
             return command;
         }
 
         PathBuf::from(program)
+    }
+
+    fn command_path(program: &str) -> Option<PathBuf> {
+        Self::vendored_command_path(program).or_else(|| Self::path_command_path(program))
     }
 
     fn vendored_command_path(program: &str) -> Option<PathBuf> {
@@ -208,6 +214,74 @@ impl MegaProvider {
         }
 
         None
+    }
+
+    fn path_command_path(program: &str) -> Option<PathBuf> {
+        let paths = env::var_os("PATH")?;
+
+        for dir in env::split_paths(&paths) {
+            let command = dir.join(program);
+            if command.is_file() {
+                return Some(command);
+            }
+        }
+
+        None
+    }
+
+    async fn ensure_megacmd_available() -> Result<()> {
+        if Self::command_path("mega-whoami").is_some() {
+            return Ok(());
+        }
+
+        let build_script = Self::build_script_path()?;
+        let platform = Self::platform_dir_name().to_string();
+        println!("MEGAcmd not found. Building vendored MEGAcmd...");
+
+        let output = Command::new(&build_script)
+            .arg(&platform)
+            .output()
+            .await
+            .map_err(|err| {
+                Self::provider_error(format!("failed to run {}: {err}", build_script.display()))
+            })?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let detail = if !stderr.trim().is_empty() {
+                stderr.trim().to_string()
+            } else if !stdout.trim().is_empty() {
+                stdout.trim().to_string()
+            } else {
+                "unknown build failure".to_string()
+            };
+            return Err(Self::provider_error(format!(
+                "failed to build vendored MEGAcmd: {detail}"
+            )));
+        }
+
+        if Self::command_path("mega-whoami").is_some() {
+            return Ok(());
+        }
+
+        Err(Self::provider_error(
+            "vendored MEGAcmd build completed but mega-whoami is still unavailable".to_string(),
+        ))
+    }
+
+    fn build_script_path() -> Result<PathBuf> {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let script = root.join("scripts").join("build_megacmd.sh");
+        let submodule = root.join("third_party").join("MEGAcmd");
+
+        if script.is_file() && submodule.is_dir() {
+            return Ok(script);
+        }
+
+        Err(Self::provider_error(
+            "MEGAcmd is unavailable and no vendored build script was found. Run `git submodule update --init --recursive` and `scripts/build_megacmd.sh`, or install MEGAcmd on PATH.".to_string(),
+        ))
     }
 
     fn platform_dir_name() -> &'static str {
@@ -267,37 +341,6 @@ impl MegaProvider {
             provider: PROVIDER_NAME.to_string(),
             message,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::fs;
-
-    use tempfile::tempdir;
-
-    use super::{MegaProvider, ENV_BIN_DIR};
-
-    #[test]
-    fn vendored_command_path_uses_override_dir() {
-        let dir = tempdir().unwrap();
-        let command = dir.path().join("mega-whoami");
-        fs::write(&command, b"#!/bin/sh\n").unwrap();
-
-        std::env::set_var(ENV_BIN_DIR, dir.path());
-        let resolved = MegaProvider::vendored_command_path("mega-whoami");
-        std::env::remove_var(ENV_BIN_DIR);
-
-        assert_eq!(resolved, Some(command));
-    }
-
-    #[test]
-    fn resolve_command_path_falls_back_to_program_name() {
-        std::env::remove_var(ENV_BIN_DIR);
-        assert_eq!(
-            MegaProvider::resolve_command_path("mega-ls"),
-            std::path::PathBuf::from("mega-ls")
-        );
     }
 }
 
@@ -392,5 +435,51 @@ impl CloudProvider for MegaProvider {
     async fn ping(&self) -> Result<bool> {
         let output = self.run_logged_in_command("mega-ls", [REMOTE_DIR]).await?;
         Ok(output.status.success())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use tempfile::tempdir;
+
+    use super::{MegaProvider, ENV_BIN_DIR};
+
+    #[test]
+    fn vendored_command_path_uses_override_dir() {
+        let dir = tempdir().unwrap();
+        let command = dir.path().join("mega-whoami");
+        fs::write(&command, b"#!/bin/sh\n").unwrap();
+
+        std::env::set_var(ENV_BIN_DIR, dir.path());
+        let resolved = MegaProvider::vendored_command_path("mega-whoami");
+        std::env::remove_var(ENV_BIN_DIR);
+
+        assert_eq!(resolved, Some(command));
+    }
+
+    #[test]
+    fn resolve_command_path_falls_back_to_program_name() {
+        std::env::remove_var(ENV_BIN_DIR);
+        assert_eq!(
+            MegaProvider::resolve_command_path("mega-ls"),
+            std::path::PathBuf::from("mega-ls")
+        );
+    }
+
+    #[test]
+    fn path_command_path_returns_none_when_missing() {
+        let dir = tempdir().unwrap();
+        let original_path = std::env::var_os("PATH");
+        std::env::set_var("PATH", dir.path());
+        let result = MegaProvider::path_command_path("mega-login");
+        if let Some(path) = original_path {
+            std::env::set_var("PATH", path);
+        } else {
+            std::env::remove_var("PATH");
+        }
+
+        assert_eq!(result, None);
     }
 }

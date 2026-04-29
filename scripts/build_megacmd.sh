@@ -4,7 +4,24 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SUBMODULE_DIR="$ROOT_DIR/third_party/MEGAcmd"
-TARGET_PLATFORM="${1:-$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)}"
+
+normalize_platform() {
+  local os arch
+  os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+  arch="$(uname -m)"
+
+  case "$os" in
+    darwin) os="macos" ;;
+  esac
+
+  case "$arch" in
+    arm64) arch="aarch64" ;;
+  esac
+
+  printf '%s-%s\n' "$os" "$arch"
+}
+
+TARGET_PLATFORM="${1:-$(normalize_platform)}"
 BUILD_DIR="$SUBMODULE_DIR/build/build-cmake-Release"
 INSTALL_DIR="$ROOT_DIR/vendor/megacmd/$TARGET_PLATFORM"
 
