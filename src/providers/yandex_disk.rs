@@ -43,13 +43,20 @@ impl YandexDiskProvider {
 
     pub async fn authenticate() -> Result<Self> {
         if let Ok(provider) = Self::new().await {
+            provider.verify_access().await?;
             return Ok(provider);
         }
 
         let api_token = Self::prompt_or_load_token()?;
+        let provider = Self {
+            api_token: api_token.clone(),
+            http_client: Client::new(),
+        };
+        provider.verify_access().await?;
+
         let secrets = YandexDiskSecrets { api_token };
         save_secret_async(SECRET_FILE, &secrets).await?;
-        Self::new().await
+        Ok(provider)
     }
 
     fn prompt_or_load_token() -> Result<String> {
@@ -75,6 +82,10 @@ impl YandexDiskProvider {
         }
 
         Ok(api_token)
+    }
+
+    async fn verify_access(&self) -> Result<()> {
+        self.quota().await.map(|_| ())
     }
 
     async fn create_dir_if_missing(&self) -> Result<()> {
@@ -237,6 +248,12 @@ impl CloudProvider for YandexDiskProvider {
             .send()
             .await
             .map_err(|err| Self::provider_error(err.to_string()))?;
+        if response.status() == StatusCode::UNAUTHORIZED
+            || response.status() == StatusCode::FORBIDDEN
+        {
+            return Err(Self::response_error("ping", response).await);
+        }
+
         Ok(response.status().is_success() || response.status() == StatusCode::NOT_FOUND)
     }
 }
