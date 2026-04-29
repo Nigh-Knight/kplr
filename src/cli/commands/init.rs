@@ -1,6 +1,7 @@
 use anyhow::Result;
 use colored::Colorize;
-use dialoguer::{theme::ColorfulTheme, Confirm, MultiSelect, Password};
+use dialoguer::{theme::ColorfulTheme, MultiSelect, Password};
+use indicatif::{ProgressBar, ProgressStyle};
 
 use crate::providers::{authenticate_provider, load_provider, provider_secret_file};
 use crate::storage::config::{
@@ -12,16 +13,6 @@ use crate::storage::secrets::{delete_secret_async, secret_file_path_async};
 pub async fn run() -> Result<()> {
     let config_path = config_file_path_async().await?;
     let mut existing_config = Config::load_async(&config_path).await?;
-    if tokio::fs::try_exists(&config_path).await? {
-        let reinitialize = Confirm::new()
-            .with_prompt("Reinitialize? This will not delete existing backups.")
-            .default(false)
-            .interact()?;
-        if !reinitialize {
-            println!("Initialization cancelled.");
-            return Ok(());
-        }
-    }
 
     println!("Welcome to keplr.");
     println!("This will configure your backup providers and local manifest.");
@@ -108,8 +99,14 @@ pub async fn run() -> Result<()> {
 
 async fn detect_provider_states() -> Result<Vec<ProviderState>> {
     let mut states = Vec::new();
+    let progress = ProgressBar::new_spinner();
+    progress.set_style(
+        ProgressStyle::with_template("{spinner:.green} {msg}").map_err(anyhow::Error::from)?,
+    );
+    progress.enable_steady_tick(std::time::Duration::from_millis(100));
 
     for provider in FIXED_PROVIDER_CATALOG {
+        progress.set_message(format!("Testing {provider} connection"));
         let secret_file = provider_secret_file(provider)?;
         let secret_path = secret_file_path_async(secret_file).await?;
         if tokio::fs::try_exists(&secret_path).await? {
@@ -123,6 +120,7 @@ async fn detect_provider_states() -> Result<Vec<ProviderState>> {
         }
     }
 
+    progress.finish_and_clear();
     Ok(states)
 }
 
@@ -173,6 +171,7 @@ fn format_provider_summary(providers: &[String]) -> String {
 fn prompt_for_passphrase() -> Result<String> {
     loop {
         let passphrase = Password::new()
+            .report(false)
             .with_prompt("Master passphrase")
             .with_confirmation("Confirm master passphrase", "Passphrases do not match.")
             .interact()?;
@@ -182,6 +181,7 @@ fn prompt_for_passphrase() -> Result<String> {
             continue;
         }
 
+        println!("Master passphrase: {}", "*".repeat(passphrase.len()));
         return Ok(passphrase);
     }
 }
