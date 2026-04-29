@@ -828,7 +828,14 @@ impl CloudProvider for MegaProvider {
 
     async fn ping(&self) -> Result<bool> {
         let output = self.run_logged_in_command("mega-ls", [REMOTE_DIR]).await?;
-        Ok(output.status.success())
+        if output.status.success() {
+            return Ok(true);
+        }
+
+        let message = Self::command_failure_message(&output);
+        Ok(message.contains("Couldn't find")
+            || message.contains("No such file")
+            || message.contains("ENOENT"))
     }
 }
 

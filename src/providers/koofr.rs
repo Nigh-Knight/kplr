@@ -253,13 +253,6 @@ impl CloudProvider for KoofrProvider {
     }
 
     async fn ping(&self) -> Result<bool> {
-        let response = self
-            .http_client
-            .get(format!("{DAV_ROOT}/"))
-            .header(AUTHORIZATION, self.auth_header())
-            .send()
-            .await
-            .map_err(|err| Self::provider_error(err.to_string()))?;
-        Ok(response.status().is_success())
+        self.propfind_quota().await.map(|_| true)
     }
 }
