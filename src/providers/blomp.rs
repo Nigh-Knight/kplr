@@ -16,7 +16,7 @@ const ENV_EMAIL: &str = "KEPLR_BLOMP_EMAIL";
 const ENV_PASSWORD: &str = "KEPLR_BLOMP_PASSWORD";
 const AUTH_URL: &str = "https://authenticate.blomp.com/v2.0/tokens";
 const TENANT_NAME: &str = "storage";
-const CONTAINER_NAME: &str = "keplr";
+const APP_DIR: &str = "keplr";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct BlompSecrets {
@@ -98,7 +98,7 @@ impl BlompProvider {
 
     async fn verify_access(&self) -> Result<()> {
         let session = self.authenticate_swift().await?;
-        self.ensure_container(&session).await
+        self.ensure_container_access(&session).await
     }
 
     async fn authenticate_swift(&self) -> Result<SwiftSession> {
@@ -163,11 +163,27 @@ impl BlompProvider {
             })
     }
 
-    async fn ensure_container(&self, session: &SwiftSession) -> Result<()> {
+    async fn ensure_container_access(&self, session: &SwiftSession) -> Result<()> {
         let response = self
             .http_client
-            .put(Self::container_url(session))
-            .header("X-Auth-Token", &session.token)
+            .head(self.container_url(session))
+            .headers(Self::token_headers(&session.token)?)
+            .send()
+            .await
+            .map_err(|err| Self::provider_error(err.to_string()))?;
+
+        if response.status().is_success() {
+            return Ok(());
+        }
+
+        if response.status() != StatusCode::NOT_FOUND {
+            return Err(Self::response_error("access Swift container", response).await);
+        }
+
+        let response = self
+            .http_client
+            .put(self.container_url(session))
+            .headers(Self::token_headers(&session.token)?)
             .send()
             .await
             .map_err(|err| Self::provider_error(err.to_string()))?;
@@ -175,38 +191,53 @@ impl BlompProvider {
         match response.status() {
             StatusCode::CREATED | StatusCode::ACCEPTED | StatusCode::NO_CONTENT => Ok(()),
             status if status.is_success() => Ok(()),
-            _ => Err(Self::response_error("create container", response).await),
+            _ => Err(Self::response_error("create Swift container", response).await),
         }
     }
 
-    fn container_url(session: &SwiftSession) -> String {
+    fn token_headers(token: &str) -> Result<HeaderMap> {
+        let token = HeaderValue::from_str(token)
+            .map_err(|err| Self::provider_error(format!("invalid Swift token: {err}")))?;
+        let mut headers = HeaderMap::new();
+        headers.insert("X-Auth-Token", token.clone());
+        headers.insert("X-Storage-Token", token);
+        Ok(headers)
+    }
+
+    fn swift_container_name(&self) -> &str {
+        self.email.trim()
+    }
+
+    fn container_url(&self, session: &SwiftSession) -> String {
         format!(
             "{}/{}",
             session.storage_url,
-            encode_path_segment(CONTAINER_NAME)
+            encode_path_segment(self.swift_container_name())
         )
     }
 
-    fn object_url(session: &SwiftSession, object_name: &str) -> String {
+    fn object_url(&self, session: &SwiftSession, object_name: &str) -> String {
         format!(
             "{}/{}",
-            Self::container_url(session),
+            self.container_url(session),
             encode_path(object_name.trim_start_matches('/'))
         )
     }
 
     fn object_name_from_file_id(file_id: &str) -> Result<String> {
         let path = file_id.trim_start_matches('/');
-        let prefix = format!("{CONTAINER_NAME}/");
-        let object_name = path.strip_prefix(&prefix).unwrap_or(path);
 
-        if object_name.is_empty() {
+        if path.is_empty() {
             return Err(Self::provider_error(
                 "missing Blomp object name".to_string(),
             ));
         }
 
-        Ok(object_name.to_string())
+        if path == APP_DIR || path.starts_with(&format!("{APP_DIR}/")) {
+            Ok(path.to_string())
+        } else {
+            Ok(format!("{APP_DIR}/{path}"))
+        }
     }
 
     async fn response_error(operation: &str, response: Response) -> KeplrError {
@@ -253,11 +284,12 @@ impl CloudProvider for BlompProvider {
         progress: Option<UnboundedSender<u64>>,
     ) -> Result<String> {
         let session = self.authenticate_swift().await?;
-        self.ensure_container(&session).await?;
+        self.ensure_container_access(&session).await?;
+        let object_name = format!("{APP_DIR}/{file_name}");
         let response = self
             .http_client
-            .put(Self::object_url(&session, file_name))
-            .header("X-Auth-Token", &session.token)
+            .put(self.object_url(&session, &object_name))
+            .headers(Self::token_headers(&session.token)?)
             .header(CONTENT_TYPE, "application/octet-stream")
             .body(data.to_vec())
             .send()
@@ -271,7 +303,7 @@ impl CloudProvider for BlompProvider {
             let _ = progress.send(data.len() as u64);
         }
 
-        Ok(format!("/{CONTAINER_NAME}/{file_name}"))
+        Ok(format!("/{APP_DIR}/{file_name}"))
     }
 
     async fn download(&self, file_id: &str) -> Result<Vec<u8>> {
@@ -279,8 +311,8 @@ impl CloudProvider for BlompProvider {
         let object_name = Self::object_name_from_file_id(file_id)?;
         let response = self
             .http_client
-            .get(Self::object_url(&session, &object_name))
-            .header("X-Auth-Token", &session.token)
+            .get(self.object_url(&session, &object_name))
+            .headers(Self::token_headers(&session.token)?)
             .send()
             .await
             .map_err(|err| Self::provider_error(err.to_string()))?;
@@ -300,8 +332,8 @@ impl CloudProvider for BlompProvider {
         let object_name = Self::object_name_from_file_id(file_id)?;
         let response = self
             .http_client
-            .delete(Self::object_url(&session, &object_name))
-            .header("X-Auth-Token", &session.token)
+            .delete(self.object_url(&session, &object_name))
+            .headers(Self::token_headers(&session.token)?)
             .send()
             .await
             .map_err(|err| Self::provider_error(err.to_string()))?;
@@ -317,7 +349,7 @@ impl CloudProvider for BlompProvider {
         let response = self
             .http_client
             .head(&session.storage_url)
-            .header("X-Auth-Token", &session.token)
+            .headers(Self::token_headers(&session.token)?)
             .send()
             .await
             .map_err(|err| Self::provider_error(err.to_string()))?;
@@ -393,14 +425,14 @@ mod tests {
     }
 
     #[test]
-    fn object_name_accepts_legacy_container_prefixed_file_ids() {
+    fn object_name_uses_keplr_prefix_inside_email_container() {
         assert_eq!(
             BlompProvider::object_name_from_file_id("/keplr/fragment.bin").unwrap(),
-            "fragment.bin"
+            "keplr/fragment.bin"
         );
         assert_eq!(
             BlompProvider::object_name_from_file_id("fragment.bin").unwrap(),
-            "fragment.bin"
+            "keplr/fragment.bin"
         );
     }
 
