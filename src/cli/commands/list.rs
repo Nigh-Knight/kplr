@@ -1,6 +1,5 @@
 use anyhow::Result;
 use colored::Colorize;
-use std::collections::BTreeSet;
 
 use crate::storage::config::manifest_path;
 use crate::storage::manifest::Manifest;
@@ -22,17 +21,9 @@ pub async fn run() -> Result<()> {
 
     for file in files {
         let fragments = manifest.get_fragments(&file.id)?;
-        let chunk_count = fragments
-            .iter()
-            .map(|fragment| fragment.chunk_index)
-            .collect::<BTreeSet<_>>()
-            .len()
-            .max(1);
-        let fragment_display = format!(
-            "{}/{}",
-            fragments.len(),
-            chunk_count * file.total_shards as usize
-        );
+        let expected_fragments = manifest.expected_fragments_for_file(&file)?;
+        let required_fragments = manifest.required_fragments_for_file(&file)?;
+        let fragment_display = format!("{}/{}", fragments.len(), expected_fragments);
         let row = format!(
             "{:<10} {:<24} {:<10} {:<11} {:<12}",
             short_id(&file.id),
@@ -42,10 +33,9 @@ pub async fn run() -> Result<()> {
             file.created_at.format("%Y-%m-%d")
         );
 
-        let expected_fragments = chunk_count * file.total_shards as usize;
         if fragments.len() >= expected_fragments {
             println!("{}", row.green());
-        } else if fragments.len() >= chunk_count * file.threshold as usize {
+        } else if fragments.len() >= required_fragments {
             println!("{}", row.yellow());
         } else {
             println!("{}", row.red());

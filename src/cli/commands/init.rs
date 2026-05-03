@@ -75,12 +75,12 @@ pub async fn run() -> Result<()> {
         existing_config.default_threshold, existing_config.default_total_shards
     );
     println!("Config location: {}", config_dir_async().await?.display());
-    if authenticated_providers.len() < FIXED_PROVIDER_CATALOG.len() {
+    if authenticated_providers.len() < existing_config.default_threshold as usize {
         println!(
             "{}",
             format!(
-                "Sharding still requires all {} providers. Connected: {}/{}.",
-                FIXED_PROVIDER_CATALOG.len(),
+                "Sharding requires at least {} providers with available space. Connected: {}/{}.",
+                existing_config.default_threshold,
                 authenticated_providers.len(),
                 FIXED_PROVIDER_CATALOG.len()
             )

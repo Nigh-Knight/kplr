@@ -7,6 +7,121 @@ pub struct Fragmenter {
     total_shards: u8,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EncodedShards {
+    pub shards: Vec<Vec<u8>>,
+    pub shard_size: usize,
+    pub original_len: usize,
+}
+
+pub struct ErasureCoder {
+    data_shards: usize,
+    total_shards: usize,
+}
+
+impl ErasureCoder {
+    pub fn new(data_shards: usize, total_shards: usize) -> Result<Self> {
+        if data_shards < 2 {
+            return Err(KeplrError::Crypto(
+                "erasure coding threshold must be at least 2".to_string(),
+            ));
+        }
+
+        if data_shards > total_shards {
+            return Err(KeplrError::Crypto(
+                "erasure coding threshold cannot exceed total shards".to_string(),
+            ));
+        }
+
+        Ok(Self {
+            data_shards,
+            total_shards,
+        })
+    }
+
+    pub fn encode(&self, data: &[u8]) -> Result<EncodedShards> {
+        let shard_size = data.len().div_ceil(self.data_shards).max(1);
+        let mut shards = vec![vec![0u8; shard_size]; self.total_shards];
+        for (index, byte) in data.iter().enumerate() {
+            shards[index / shard_size][index % shard_size] = *byte;
+        }
+
+        if self.parity_shards() == 0 {
+            return Ok(EncodedShards {
+                shards,
+                shard_size,
+                original_len: data.len(),
+            });
+        }
+
+        let reed_solomon = reed_solomon_erasure::galois_8::ReedSolomon::new(
+            self.data_shards,
+            self.parity_shards(),
+        )
+        .map_err(|err| KeplrError::Crypto(err.to_string()))?;
+        reed_solomon
+            .encode(&mut shards)
+            .map_err(|err| KeplrError::Crypto(err.to_string()))?;
+
+        Ok(EncodedShards {
+            shards,
+            shard_size,
+            original_len: data.len(),
+        })
+    }
+
+    pub fn reconstruct(
+        &self,
+        shards: Vec<Option<Vec<u8>>>,
+        original_len: usize,
+    ) -> Result<Vec<u8>> {
+        let have = shards.iter().filter(|shard| shard.is_some()).count();
+        if have < self.data_shards {
+            return Err(KeplrError::InsufficientFragments {
+                have,
+                need: self.data_shards,
+            });
+        }
+
+        if self.parity_shards() == 0 {
+            let mut data = Vec::new();
+            for shard in shards.iter().take(self.data_shards) {
+                let shard = shard.as_ref().ok_or_else(|| {
+                    KeplrError::Crypto("missing data shard for 5-of-5 reconstruction".to_string())
+                })?;
+                data.extend_from_slice(shard);
+            }
+            data.truncate(original_len);
+            return Ok(data);
+        }
+
+        let reed_solomon = reed_solomon_erasure::galois_8::ReedSolomon::new(
+            self.data_shards,
+            self.parity_shards(),
+        )
+        .map_err(|err| KeplrError::Crypto(err.to_string()))?;
+        let mut shards = shards;
+        reed_solomon
+            .reconstruct(&mut shards)
+            .map_err(|err| KeplrError::Crypto(err.to_string()))?;
+
+        let mut data =
+            Vec::with_capacity(self.data_shards * shards[0].as_ref().map_or(0, Vec::len));
+        for shard in shards.iter().take(self.data_shards) {
+            let shard = shard.as_ref().ok_or_else(|| {
+                KeplrError::Crypto("missing reconstructed data shard".to_string())
+            })?;
+            data.extend_from_slice(shard);
+        }
+        data.truncate(original_len);
+        Ok(data)
+    }
+
+    fn parity_shards(&self) -> usize {
+        self.total_shards - self.data_shards
+    }
+}
+
 impl Fragmenter {
     pub fn new(threshold: u8, total_shards: u8) -> Result<Self> {
         if threshold < 2 {
@@ -65,7 +180,7 @@ impl Fragmenter {
 mod tests {
     use rand::RngCore;
 
-    use super::Fragmenter;
+    use super::{ErasureCoder, Fragmenter};
     use crate::error::KeplrError;
 
     #[test]
@@ -124,5 +239,53 @@ mod tests {
             .unwrap();
 
         assert_eq!(recovered, data);
+    }
+
+    #[test]
+    fn erasure_roundtrip_5_of_7_with_padding() {
+        let coder = ErasureCoder::new(5, 7).unwrap();
+        let encoded = coder.encode(b"not evenly divisible by five").unwrap();
+        let mut shards = encoded
+            .shards
+            .into_iter()
+            .map(Some)
+            .collect::<Vec<Option<Vec<u8>>>>();
+        shards[0] = None;
+        shards[6] = None;
+
+        let recovered = coder.reconstruct(shards, encoded.original_len).unwrap();
+
+        assert_eq!(recovered, b"not evenly divisible by five");
+    }
+
+    #[test]
+    fn erasure_roundtrip_5_of_6() {
+        let coder = ErasureCoder::new(5, 6).unwrap();
+        let encoded = coder.encode(b"adaptive tail").unwrap();
+        let mut shards = encoded
+            .shards
+            .into_iter()
+            .map(Some)
+            .collect::<Vec<Option<Vec<u8>>>>();
+        shards[2] = None;
+
+        let recovered = coder.reconstruct(shards, encoded.original_len).unwrap();
+
+        assert_eq!(recovered, b"adaptive tail");
+    }
+
+    #[test]
+    fn erasure_roundtrip_5_of_5() {
+        let coder = ErasureCoder::new(5, 5).unwrap();
+        let encoded = coder.encode(b"minimum write set").unwrap();
+        let shards = encoded
+            .shards
+            .into_iter()
+            .map(Some)
+            .collect::<Vec<Option<Vec<u8>>>>();
+
+        let recovered = coder.reconstruct(shards, encoded.original_len).unwrap();
+
+        assert_eq!(recovered, b"minimum write set");
     }
 }

@@ -1,6 +1,7 @@
 pub mod blomp;
 pub mod r#box;
 pub mod dropbox;
+pub mod filen;
 pub mod google_drive;
 pub mod koofr;
 pub mod mediafire;
@@ -26,6 +27,7 @@ pub fn provider_secret_file(name: &str) -> Result<&'static str> {
         "mediafire" => Ok("mediafire.json"),
         "blomp" => Ok("blomp.json"),
         "koofr" => Ok("koofr.json"),
+        "filen" => Ok("filen.json"),
         other => Err(KeplrError::Config(format!("unknown provider: {other}"))),
     }
 }
@@ -55,6 +57,9 @@ pub async fn authenticate_provider(name: &str) -> Result<()> {
         }
         "koofr" => {
             koofr::KoofrProvider::authenticate().await?;
+        }
+        "filen" => {
+            filen::FilenProvider::authenticate().await?;
         }
         other => {
             return Err(KeplrError::Config(format!("unknown provider: {other}")));
@@ -244,6 +249,7 @@ pub async fn load_provider(name: &str) -> Result<Box<dyn CloudProvider>> {
         "mediafire" => Ok(Box::new(mediafire::MediaFireProvider::new().await?)),
         "blomp" => Ok(Box::new(blomp::BlompProvider::new().await?)),
         "koofr" => Ok(Box::new(koofr::KoofrProvider::new().await?)),
+        "filen" => Ok(Box::new(filen::FilenProvider::new().await?)),
         other => Err(KeplrError::Config(format!("unknown provider: {other}"))),
     }
 }

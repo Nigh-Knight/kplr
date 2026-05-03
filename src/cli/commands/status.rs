@@ -70,8 +70,8 @@ pub async fn run() -> Result<()> {
     rows.sort_by(|left, right| left.provider.cmp(&right.provider));
 
     println!(
-        "{:<14} {:<8} {:<10} {:<10} {:<10} {}",
-        "Provider", "Status", "Used", "Capacity", "Fragments", "Notes"
+        "{:<14} {:<6} {:>10} {:>10} {:>10} Notes",
+        "Provider", "Status", "Used", "Capacity", "Fragments"
     );
     println!("{}", "-".repeat(96));
 
@@ -79,10 +79,10 @@ pub async fn run() -> Result<()> {
     let mut high_capacity = Vec::new();
     for row in &rows {
         let status = if row.online {
-            "OK".green().to_string()
+            format!("{:<6}", "OK").green().to_string()
         } else {
             has_down_provider = true;
-            "Down".red().to_string()
+            format!("{:<6}", "Down").red().to_string()
         };
 
         let used = row
@@ -101,7 +101,7 @@ pub async fn run() -> Result<()> {
         }
 
         println!(
-            "{:<14} {:<8} {:<10} {:<10} {:<10} {}",
+            "{:<14} {} {:>10} {:>10} {:>10} {}",
             row.provider,
             status,
             used,

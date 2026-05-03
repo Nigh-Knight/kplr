@@ -14,12 +14,13 @@ use tokio::task::JoinSet;
 use crate::cli::prompts::prompt_masked_passphrase;
 use crate::crypto::compression;
 use crate::crypto::encryption::Cipher;
-use crate::crypto::fragmentation::Fragmenter;
+use crate::crypto::fragmentation::ErasureCoder;
 use crate::crypto::hashing;
 use crate::crypto::key_derivation::{derive_key, generate_salt};
 use crate::error::KeplrError;
-use crate::models::{FileEntry, FileStatus, Fragment};
+use crate::models::{ChunkMetadata, EncodingScheme, FileEntry, FileStatus, Fragment};
 use crate::providers::load_provider;
+use crate::providers::Quota;
 use crate::storage::config::{config_file_path_async, manifest_path_async, Config};
 use crate::storage::manifest::Manifest;
 
@@ -38,6 +39,12 @@ struct FileResult {
     outcome: ProcessOutcome,
 }
 
+#[derive(Debug, Clone)]
+struct ProviderCapacity {
+    name: String,
+    remaining_bytes: u64,
+}
+
 pub async fn run(inputs: Vec<PathBuf>, delete_after_upload: bool) -> Result<()> {
     if inputs.is_empty() {
         return Err(KeplrError::Config("at least one file path is required".to_string()).into());
@@ -50,19 +57,26 @@ pub async fn run(inputs: Vec<PathBuf>, delete_after_upload: bool) -> Result<()> 
 
     let config = Config::load_async(&config_file_path_async().await?).await?;
     let threshold = config.default_threshold;
-    let total_shards = config.default_total_shards;
-    if config.providers.len() < total_shards as usize {
+    if config.providers.len() < threshold as usize {
         return Err(KeplrError::Config(format!(
             "not enough configured providers: have {}, need {}",
             config.providers.len(),
-            total_shards
+            threshold
         ))
         .into());
     }
 
     let chunk_size = usize::try_from(config.chunk_size)
         .map_err(|_| KeplrError::Config("chunk size exceeds platform limits".to_string()))?;
-    let active_providers = config.providers[..total_shards as usize].to_vec();
+    let mut provider_capacities = load_provider_capacities(&config.providers).await?;
+    if provider_capacities.len() < threshold as usize {
+        return Err(KeplrError::Config(format!(
+            "not enough providers with readable quota: have {}, need {}",
+            provider_capacities.len(),
+            threshold
+        ))
+        .into());
+    }
     let manifest_db_path = manifest_path_async().await?;
     let passphrase = prompt_masked_passphrase("Passphrase")?;
     let progress = ProgressBar::new(files.len() as u64);
@@ -80,11 +94,10 @@ pub async fn run(inputs: Vec<PathBuf>, delete_after_upload: bool) -> Result<()> 
             &input_file,
             &passphrase,
             threshold,
-            total_shards,
             delete_after_upload,
             config.max_file_size,
             chunk_size,
-            &active_providers,
+            &mut provider_capacities,
             &manifest_db_path,
             &progress,
         )
@@ -152,11 +165,10 @@ async fn process_file(
     input_file: &InputFile,
     passphrase: &str,
     threshold: u8,
-    total_shards: u8,
     delete_after_upload: bool,
     max_file_size: u64,
     chunk_size: usize,
-    active_providers: &[String],
+    provider_capacities: &mut [ProviderCapacity],
     manifest_db_path: &Path,
     progress: &ProgressBar,
 ) -> Result<ProcessOutcome> {
@@ -195,14 +207,13 @@ async fn process_file(
     progress.set_message(format!("Deriving key for {file_name}"));
     let key = derive_key(passphrase, &salt)?;
     let cipher = Cipher::new(key);
-    let fragmenter = Fragmenter::new(threshold, total_shards)?;
 
     let file_entry = FileEntry::new(
         input_file.display_name.clone(),
         file_size,
         file_hash,
         threshold,
-        total_shards,
+        provider_capacities.len() as u8,
         salt_b64,
         FileStatus::Uploading,
     );
@@ -234,18 +245,35 @@ async fn process_file(
         let compressed = compression::compress(&chunk)?;
 
         let encrypted = cipher.encrypt(&compressed)?;
+        let estimated_shard_size = encrypted.len().div_ceil(threshold as usize).max(1) as u64;
+        let selected_providers =
+            select_providers_for_chunk(provider_capacities, estimated_shard_size, threshold)?;
+        let coder = ErasureCoder::new(threshold as usize, selected_providers.len())?;
+        let encoded = coder.encode(&encrypted)?;
+        let metadata = ChunkMetadata {
+            file_id: file_entry.id.clone(),
+            chunk_index: chunk_index as u32,
+            encoding_scheme: EncodingScheme::ReedSolomon,
+            threshold,
+            total_shards: selected_providers.len() as u8,
+            shard_size: encoded.shard_size as u64,
+            encrypted_len: encrypted.len() as u64,
+        };
 
-        upload_chunk(
+        let uploaded_fragments = upload_chunk(
             &file_name,
             &file_entry.id,
             chunk_index as u32,
-            active_providers,
-            fragmenter.fragment(&encrypted)?,
+            &selected_providers,
+            encoded.shards,
+            metadata,
             manifest_db_path,
             progress,
             chunk_count,
         )
         .await?;
+
+        record_uploaded_capacity(provider_capacities, &uploaded_fragments);
     }
 
     Manifest::open(manifest_db_path)?.update_file_status(&file_entry.id, FileStatus::Active)?;
@@ -263,12 +291,14 @@ async fn process_file(
     Ok(ProcessOutcome::Completed(file_entry.id))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn upload_chunk(
     file_name: &str,
     file_id: &str,
     chunk_index: u32,
-    active_providers: &[String],
+    selected_providers: &[String],
     fragment_bytes: Vec<Vec<u8>>,
+    metadata: ChunkMetadata,
     manifest_db_path: &Path,
     progress: &ProgressBar,
     chunk_count: u64,
@@ -281,11 +311,11 @@ async fn upload_chunk(
     ));
 
     let mut upload_set = JoinSet::new();
-    for ((provider_name, bytes), fragment_index) in active_providers
+    for ((provider_name, bytes), fragment_index) in selected_providers
         .iter()
         .cloned()
-        .zip(fragment_bytes.into_iter())
-        .zip(0..active_providers.len())
+        .zip(fragment_bytes)
+        .zip(0..selected_providers.len())
     {
         let remote_name = format!(
             "{file_name}.chunk{:04}.part{:02}",
@@ -321,23 +351,109 @@ async fn upload_chunk(
     }
 
     let mut uploaded_fragments = Vec::new();
+    let mut upload_errors = Vec::new();
     while let Some(result) = upload_set.join_next().await {
         match result {
             Ok(Ok(fragment)) => {
-                Manifest::open(manifest_db_path)?.add_fragment(&fragment)?;
                 uploaded_fragments.push(fragment);
             }
             Ok(Err(err)) => {
-                return Err(err.into());
+                upload_errors.push(err);
             }
             Err(err) => {
-                return Err(KeplrError::Other(anyhow::Error::new(err)).into());
+                upload_errors.push(KeplrError::Other(anyhow::Error::new(err)));
             }
         }
     }
 
+    if let Some(err) = upload_errors.into_iter().next() {
+        cleanup_uploaded_fragments(&uploaded_fragments).await;
+        return Err(err.into());
+    }
+
     uploaded_fragments.sort_by_key(|fragment| fragment.fragment_index);
+    Manifest::open(manifest_db_path)?.add_chunk_with_fragments(&metadata, &uploaded_fragments)?;
     Ok(uploaded_fragments)
+}
+
+async fn load_provider_capacities(provider_names: &[String]) -> Result<Vec<ProviderCapacity>> {
+    let mut capacities = Vec::new();
+    for provider_name in provider_names {
+        match load_provider(provider_name).await {
+            Ok(provider) => match provider.quota().await {
+                Ok(Quota {
+                    used_bytes,
+                    total_bytes,
+                }) => {
+                    capacities.push(ProviderCapacity {
+                        name: provider_name.clone(),
+                        remaining_bytes: total_bytes.saturating_sub(used_bytes),
+                    });
+                }
+                Err(err) => {
+                    eprintln!("Warning: skipping {provider_name} for this run: {err}");
+                }
+            },
+            Err(err) => {
+                eprintln!("Warning: skipping {provider_name} for this run: {err}");
+            }
+        }
+    }
+    Ok(capacities)
+}
+
+fn select_providers_for_chunk(
+    capacities: &[ProviderCapacity],
+    estimated_shard_size: u64,
+    threshold: u8,
+) -> Result<Vec<String>> {
+    let mut candidates = capacities
+        .iter()
+        .filter(|capacity| capacity.remaining_bytes >= estimated_shard_size)
+        .cloned()
+        .collect::<Vec<_>>();
+    candidates.sort_by(|left, right| {
+        right
+            .remaining_bytes
+            .cmp(&left.remaining_bytes)
+            .then_with(|| left.name.cmp(&right.name))
+    });
+
+    if candidates.len() < threshold as usize {
+        return Err(KeplrError::Storage(format!(
+            "insufficient provider capacity for next chunk: have {}, need {}",
+            candidates.len(),
+            threshold
+        ))
+        .into());
+    }
+
+    Ok(candidates
+        .into_iter()
+        .take(usize::from(7u8.min(capacities.len() as u8)))
+        .map(|capacity| capacity.name)
+        .collect())
+}
+
+fn record_uploaded_capacity(capacities: &mut [ProviderCapacity], fragments: &[Fragment]) {
+    for fragment in fragments {
+        if let Some(capacity) = capacities
+            .iter_mut()
+            .find(|capacity| capacity.name == fragment.provider)
+        {
+            capacity.remaining_bytes = capacity
+                .remaining_bytes
+                .saturating_sub(fragment.fragment_size);
+        }
+    }
+}
+
+async fn cleanup_uploaded_fragments(fragments: &[Fragment]) {
+    for fragment in fragments {
+        if let Ok(provider) = load_provider(&fragment.provider).await {
+            let _ = provider.delete(&fragment.provider_file_id).await;
+        }
+    }
 }
 
 async fn verify_input_file(file_path: &Path) -> Result<()> {
@@ -549,7 +665,7 @@ mod tests {
 
     use tempfile::tempdir;
 
-    use super::{expand_input_paths, wildcard_match};
+    use super::{expand_input_paths, select_providers_for_chunk, wildcard_match, ProviderCapacity};
 
     #[test]
     fn wildcard_match_supports_star() {
@@ -610,5 +726,41 @@ mod tests {
         let expanded = expand_input_paths(vec![dir.path().join("docs"), file_path]).unwrap();
 
         assert_eq!(expanded.len(), 1);
+    }
+
+    #[test]
+    fn placement_adapts_from_seven_to_six_to_five() {
+        let capacities = vec![
+            ("dropbox", 2),
+            ("onedrive", 5),
+            ("koofr", 10),
+            ("filen", 10),
+            ("google_drive", 15),
+            ("mega", 20),
+            ("blomp", 30),
+        ]
+        .into_iter()
+        .map(|(name, gb)| ProviderCapacity {
+            name: name.to_string(),
+            remaining_bytes: gb * 1024 * 1024 * 1024,
+        })
+        .collect::<Vec<_>>();
+
+        assert_eq!(
+            select_providers_for_chunk(&capacities, 1, 5).unwrap().len(),
+            7
+        );
+        assert_eq!(
+            select_providers_for_chunk(&capacities, 3 * 1024 * 1024 * 1024, 5)
+                .unwrap()
+                .len(),
+            6
+        );
+        assert_eq!(
+            select_providers_for_chunk(&capacities, 6 * 1024 * 1024 * 1024, 5)
+                .unwrap()
+                .len(),
+            5
+        );
     }
 }

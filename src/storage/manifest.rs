@@ -4,7 +4,7 @@ use std::str::FromStr;
 use rusqlite::{params, Connection};
 
 use crate::error::{KeplrError, Result};
-use crate::models::{FileEntry, FileStatus, Fragment};
+use crate::models::{ChunkMetadata, EncodingScheme, FileEntry, FileStatus, Fragment};
 
 pub struct Manifest {
     conn: Connection,
@@ -47,6 +47,18 @@ impl Manifest {
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_fragments_file_id ON fragments(file_id);
+
+                CREATE TABLE IF NOT EXISTS chunk_metadata (
+                    file_id TEXT NOT NULL,
+                    chunk_index INTEGER NOT NULL,
+                    encoding_scheme TEXT NOT NULL,
+                    threshold INTEGER NOT NULL,
+                    total_shards INTEGER NOT NULL,
+                    shard_size INTEGER NOT NULL,
+                    encrypted_len INTEGER NOT NULL,
+                    PRIMARY KEY(file_id, chunk_index),
+                    FOREIGN KEY(file_id) REFERENCES files(id)
+                );
                 ",
             )
             .map_err(|err| KeplrError::Storage(err.to_string()))?;
@@ -123,6 +135,84 @@ impl Manifest {
                     fragment.fragment_hash,
                 ],
             )
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+        Ok(())
+    }
+
+    pub fn add_chunk_metadata(&self, metadata: &ChunkMetadata) -> Result<()> {
+        self.conn
+            .execute(
+                "
+                INSERT INTO chunk_metadata (
+                    file_id, chunk_index, encoding_scheme, threshold, total_shards,
+                    shard_size, encrypted_len
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                ",
+                params![
+                    metadata.file_id,
+                    metadata.chunk_index,
+                    metadata.encoding_scheme.as_str(),
+                    metadata.threshold,
+                    metadata.total_shards,
+                    metadata.shard_size,
+                    metadata.encrypted_len,
+                ],
+            )
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+        Ok(())
+    }
+
+    pub fn add_chunk_with_fragments(
+        &mut self,
+        metadata: &ChunkMetadata,
+        fragments: &[Fragment],
+    ) -> Result<()> {
+        let tx = self
+            .conn
+            .transaction()
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+        tx.execute(
+            "
+            INSERT INTO chunk_metadata (
+                file_id, chunk_index, encoding_scheme, threshold, total_shards,
+                shard_size, encrypted_len
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            ",
+            params![
+                metadata.file_id,
+                metadata.chunk_index,
+                metadata.encoding_scheme.as_str(),
+                metadata.threshold,
+                metadata.total_shards,
+                metadata.shard_size,
+                metadata.encrypted_len,
+            ],
+        )
+        .map_err(|err| KeplrError::Storage(err.to_string()))?;
+
+        for fragment in fragments {
+            tx.execute(
+                "
+                INSERT INTO fragments (
+                    id, file_id, chunk_index, fragment_index, provider, provider_file_id,
+                    fragment_size, fragment_hash
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                ",
+                params![
+                    fragment.id,
+                    fragment.file_id,
+                    fragment.chunk_index,
+                    fragment.fragment_index,
+                    fragment.provider,
+                    fragment.provider_file_id,
+                    fragment.fragment_size,
+                    fragment.fragment_hash,
+                ],
+            )
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+        }
+
+        tx.commit()
             .map_err(|err| KeplrError::Storage(err.to_string()))?;
         Ok(())
     }
@@ -256,6 +346,80 @@ impl Manifest {
 
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|err| KeplrError::Storage(err.to_string()))
+    }
+
+    pub fn get_chunk_metadata(&self, file_id: &str) -> Result<Vec<ChunkMetadata>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "
+                SELECT file_id, chunk_index, encoding_scheme, threshold, total_shards,
+                       shard_size, encrypted_len
+                FROM chunk_metadata
+                WHERE file_id = ?1
+                ORDER BY chunk_index ASC
+                ",
+            )
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+
+        let rows = stmt
+            .query_map(params![file_id], |row| {
+                let encoding_scheme: String = row.get(2)?;
+                Ok(ChunkMetadata {
+                    file_id: row.get(0)?,
+                    chunk_index: row.get(1)?,
+                    encoding_scheme: EncodingScheme::from_str(&encoding_scheme).map_err(|err| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            2,
+                            rusqlite::types::Type::Text,
+                            Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, err)),
+                        )
+                    })?,
+                    threshold: row.get(3)?,
+                    total_shards: row.get(4)?,
+                    shard_size: row.get(5)?,
+                    encrypted_len: row.get(6)?,
+                })
+            })
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|err| KeplrError::Storage(err.to_string()))
+    }
+
+    pub fn expected_fragments_for_file(&self, file: &FileEntry) -> Result<usize> {
+        let metadata = self.get_chunk_metadata(&file.id)?;
+        if !metadata.is_empty() {
+            return Ok(metadata
+                .iter()
+                .map(|chunk| chunk.total_shards as usize)
+                .sum());
+        }
+
+        let chunk_count = self
+            .get_fragments(&file.id)?
+            .iter()
+            .map(|fragment| fragment.chunk_index)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            .max(1);
+        Ok(chunk_count * file.total_shards as usize)
+    }
+
+    pub fn required_fragments_for_file(&self, file: &FileEntry) -> Result<usize> {
+        let metadata = self.get_chunk_metadata(&file.id)?;
+        if !metadata.is_empty() {
+            return Ok(metadata.iter().map(|chunk| chunk.threshold as usize).sum());
+        }
+
+        let chunk_count = self
+            .get_fragments(&file.id)?
+            .iter()
+            .map(|fragment| fragment.chunk_index)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            .max(1);
+        Ok(chunk_count * file.threshold as usize)
     }
 
     pub fn find_active_file_by_hash(&self, file_hash: &str) -> Result<Option<FileEntry>> {
@@ -439,7 +603,7 @@ mod tests {
 
     use super::Manifest;
     use crate::error::KeplrError;
-    use crate::models::{FileEntry, FileStatus, Fragment};
+    use crate::models::{ChunkMetadata, EncodingScheme, FileEntry, FileStatus, Fragment};
 
     fn sample_file(status: FileStatus) -> FileEntry {
         FileEntry::new(
@@ -534,6 +698,70 @@ mod tests {
         assert_eq!(fragments.len(), 2);
         assert_eq!(fragments[0].provider, "google_drive");
         assert_eq!(fragments[1].provider, "dropbox");
+    }
+
+    #[test]
+    fn add_and_retrieve_chunk_metadata() {
+        let dir = tempdir().unwrap();
+        let manifest = Manifest::open(&dir.path().join("manifest.db")).unwrap();
+        let file = sample_file(FileStatus::Active);
+        manifest.add_file(&file).unwrap();
+        manifest
+            .add_chunk_metadata(&ChunkMetadata {
+                file_id: file.id.clone(),
+                chunk_index: 0,
+                encoding_scheme: EncodingScheme::ReedSolomon,
+                threshold: 5,
+                total_shards: 7,
+                shard_size: 128,
+                encrypted_len: 612,
+            })
+            .unwrap();
+
+        let metadata = manifest.get_chunk_metadata(&file.id).unwrap();
+
+        assert_eq!(metadata.len(), 1);
+        assert_eq!(metadata[0].encoding_scheme, EncodingScheme::ReedSolomon);
+        assert_eq!(metadata[0].threshold, 5);
+        assert_eq!(metadata[0].total_shards, 7);
+        assert_eq!(metadata[0].encrypted_len, 612);
+    }
+
+    #[test]
+    fn expected_fragments_sums_variable_chunk_totals() {
+        let dir = tempdir().unwrap();
+        let mut manifest = Manifest::open(&dir.path().join("manifest.db")).unwrap();
+        let file = sample_file(FileStatus::Active);
+        manifest.add_file(&file).unwrap();
+
+        let chunk_zero = ChunkMetadata {
+            file_id: file.id.clone(),
+            chunk_index: 0,
+            encoding_scheme: EncodingScheme::ReedSolomon,
+            threshold: 5,
+            total_shards: 7,
+            shard_size: 128,
+            encrypted_len: 612,
+        };
+        let chunk_one = ChunkMetadata {
+            file_id: file.id.clone(),
+            chunk_index: 1,
+            encoding_scheme: EncodingScheme::ReedSolomon,
+            threshold: 5,
+            total_shards: 5,
+            shard_size: 128,
+            encrypted_len: 612,
+        };
+        let fragments = (0..7)
+            .map(|index| sample_fragment(file.id.clone(), index, "google_drive"))
+            .collect::<Vec<_>>();
+        manifest
+            .add_chunk_with_fragments(&chunk_zero, &fragments)
+            .unwrap();
+        manifest.add_chunk_metadata(&chunk_one).unwrap();
+
+        assert_eq!(manifest.expected_fragments_for_file(&file).unwrap(), 12);
+        assert_eq!(manifest.required_fragments_for_file(&file).unwrap(), 10);
     }
 
     #[test]
