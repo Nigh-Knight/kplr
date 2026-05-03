@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use dialoguer::{theme::ColorfulTheme, Input, Password};
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 use reqwest::{Client, Method, Response, StatusCode};
 use tokio::sync::mpsc::UnboundedSender;
@@ -35,11 +36,27 @@ pub struct KoofrProvider {
 
 impl KoofrProvider {
     pub async fn new() -> Result<Self> {
-        let secrets: KoofrSecrets = load_secret_async(SECRET_FILE).await?;
-        let credentials = if !secrets.username.is_empty() && !secrets.password.is_empty() {
-            format!("{}:{}", secrets.username, secrets.password)
-        } else if !secrets.api_token.is_empty() {
-            secrets.api_token
+        Self::from_secrets(&load_secret_async(SECRET_FILE).await?)
+    }
+
+    pub async fn authenticate() -> Result<Self> {
+        if let Ok(provider) = Self::new().await {
+            provider.verify_access().await?;
+            return Ok(provider);
+        }
+
+        let secrets = Self::prompt_or_load_secrets()?;
+        let provider = Self::from_secrets(&secrets)?;
+        provider.verify_access().await?;
+        save_secret_async(SECRET_FILE, &secrets).await?;
+        Ok(provider)
+    }
+
+    fn from_secrets(secrets: &KoofrSecrets) -> Result<Self> {
+        let credentials = if !secrets.username.trim().is_empty() && !secrets.password.is_empty() {
+            format!("{}:{}", secrets.username.trim(), secrets.password)
+        } else if !secrets.api_token.trim().is_empty() {
+            secrets.api_token.trim().to_string()
         } else {
             return Err(KeplrError::AuthFailed {
                 provider: PROVIDER_NAME.to_string(),
@@ -52,38 +69,54 @@ impl KoofrProvider {
         })
     }
 
-    pub async fn authenticate() -> Result<Self> {
-        if let Ok(provider) = Self::new().await {
-            return Ok(provider);
-        }
-
-        let secrets = match (
+    fn prompt_or_load_secrets() -> Result<KoofrSecrets> {
+        match (
             std::env::var(ENV_USERNAME).ok(),
             std::env::var(ENV_PASSWORD).ok(),
             std::env::var(ENV_TOKEN).ok(),
         ) {
-            (Some(username), Some(password), _) => KoofrSecrets {
+            (Some(username), Some(password), _) => Ok(KoofrSecrets {
                 username,
                 password,
                 api_token: String::new(),
-            },
-            (_, _, Some(api_token)) => KoofrSecrets {
+            }),
+            (_, _, Some(api_token)) => Ok(KoofrSecrets {
                 api_token,
                 username: String::new(),
                 password: String::new(),
-            },
-            _ => {
-                return Err(KeplrError::AuthFailed {
-                    provider: PROVIDER_NAME.to_string(),
-                });
-            }
-        };
-        save_secret_async(SECRET_FILE, &secrets).await?;
-        Self::new().await
+            }),
+            _ => Self::prompt_for_credentials(),
+        }
+    }
+
+    fn prompt_for_credentials() -> Result<KoofrSecrets> {
+        let theme = ColorfulTheme::default();
+        let username: String = Input::with_theme(&theme)
+            .with_prompt("Koofr email")
+            .interact_text()
+            .map_err(anyhow::Error::from)
+            .map_err(KeplrError::Other)?;
+        let password = Password::with_theme(&theme)
+            .with_prompt("Koofr app password")
+            .interact()
+            .map_err(anyhow::Error::from)
+            .map_err(KeplrError::Other)?;
+
+        Ok(KoofrSecrets {
+            api_token: String::new(),
+            username,
+            password,
+        })
     }
 
     fn auth_header(&self) -> String {
         format!("Basic {}", STANDARD.encode(self.credentials.as_bytes()))
+    }
+
+    async fn verify_access(&self) -> Result<()> {
+        self.propfind_quota_at(&format!("{DAV_ROOT}/"))
+            .await
+            .map(|_| ())
     }
 
     async fn ensure_dir(&self) -> Result<()> {
