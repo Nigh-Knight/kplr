@@ -4,6 +4,7 @@ use base64::Engine;
 use dialoguer::{theme::ColorfulTheme, Input, Password};
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 use reqwest::{Client, Method, Response, StatusCode};
+use serde::Deserialize;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::error::{KeplrError, Result};
@@ -18,7 +19,9 @@ const ENV_USERNAME: &str = "KEPLR_KOOFR_USERNAME";
 const ENV_PASSWORD: &str = "KEPLR_KOOFR_PASSWORD";
 const DAV_ROOT: &str = "https://app.koofr.net/dav/Koofr";
 const DAV_ACCOUNT_ROOT: &str = "https://app.koofr.net/dav";
+const API_ROOT: &str = "https://app.koofr.net/api/v2";
 const APP_DIR: &str = "keplr";
+const MIB: u64 = 1024 * 1024;
 
 #[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]
 struct KoofrSecrets {
@@ -35,6 +38,17 @@ struct KoofrSecrets {
 pub struct KoofrProvider {
     credentials: String,
     http_client: Client,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct KoofrMount {
+    id: String,
+    #[serde(default, rename = "spaceTotal")]
+    space_total_mib: u64,
+    #[serde(default, rename = "spaceUsed")]
+    space_used_mib: u64,
+    #[serde(default, rename = "isPrimary")]
+    is_primary: bool,
 }
 
 impl KoofrProvider {
@@ -126,9 +140,7 @@ impl KoofrProvider {
     }
 
     async fn verify_access(&self) -> Result<()> {
-        self.propfind_quota_at(&format!("{DAV_ROOT}/"))
-            .await
-            .map(|_| ())
+        self.primary_mount().await.map(|_| ())
     }
 
     async fn ensure_dir(&self) -> Result<()> {
@@ -197,6 +209,45 @@ impl KoofrProvider {
         Err(Self::provider_error(
             "quota response did not include used and available bytes".to_string(),
         ))
+    }
+
+    async fn primary_mount(&self) -> Result<KoofrMount> {
+        let mounts = self.api_get::<Vec<KoofrMount>>("/mounts").await?;
+        mounts
+            .into_iter()
+            .find(|mount| mount.is_primary)
+            .ok_or_else(|| Self::provider_error("primary Koofr mount not found".to_string()))
+    }
+
+    async fn api_quota(&self) -> Result<Quota> {
+        let mount = self.primary_mount().await?;
+        let details = self
+            .api_get::<KoofrMount>(&format!("/mounts/{}", encode_path_segment(&mount.id)))
+            .await?;
+
+        Ok(Quota {
+            used_bytes: details.space_used_mib.saturating_mul(MIB),
+            total_bytes: details.space_total_mib.saturating_mul(MIB),
+        })
+    }
+
+    async fn api_get<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T> {
+        let response = self
+            .http_client
+            .get(format!("{API_ROOT}{path}"))
+            .header(AUTHORIZATION, self.auth_header())
+            .send()
+            .await
+            .map_err(|err| Self::provider_error(err.to_string()))?;
+
+        if !response.status().is_success() {
+            return Err(Self::response_error(path, response).await);
+        }
+
+        response
+            .json::<T>()
+            .await
+            .map_err(|err| Self::provider_error(err.to_string()))
     }
 
     fn parse_xml_number(xml: &str, tag: &str) -> Option<u64> {
@@ -338,17 +389,34 @@ impl CloudProvider for KoofrProvider {
     }
 
     async fn quota(&self) -> Result<Quota> {
-        let xml = self.propfind_quota().await?;
-        Self::quota_from_xml(&xml).ok_or_else(|| {
-            Self::provider_error(
-                "quota response did not include used and available bytes".to_string(),
-            )
-        })
+        match self.api_quota().await {
+            Ok(quota) => Ok(quota),
+            Err(api_err) => {
+                let xml = self.propfind_quota().await?;
+                Self::quota_from_xml(&xml).ok_or_else(|| {
+                    Self::provider_error(format!(
+                        "quota unavailable through Koofr API ({api_err}) or WebDAV"
+                    ))
+                })
+            }
+        }
     }
 
     async fn ping(&self) -> Result<bool> {
         self.verify_access().await.map(|_| true)
     }
+}
+
+fn encode_path_segment(segment: &str) -> String {
+    let mut encoded = String::new();
+    for byte in segment.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(byte as char);
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
 }
 
 #[cfg(test)]
@@ -441,5 +509,10 @@ mod tests {
         let provider = KoofrProvider::from_secrets(&secrets).expect("valid credentials");
 
         assert_eq!(provider.credentials, "user@example.com:webdav-password");
+    }
+
+    #[test]
+    fn encode_path_segment_escapes_mount_ids() {
+        assert_eq!(super::encode_path_segment("abc/123"), "abc%2F123");
     }
 }

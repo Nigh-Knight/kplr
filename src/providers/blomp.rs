@@ -14,9 +14,11 @@ const PROVIDER_NAME: &str = "blomp";
 const SECRET_FILE: &str = "blomp.json";
 const ENV_EMAIL: &str = "KEPLR_BLOMP_EMAIL";
 const ENV_PASSWORD: &str = "KEPLR_BLOMP_PASSWORD";
+const ENV_QUOTA_BYTES: &str = "KEPLR_BLOMP_QUOTA_BYTES";
 const AUTH_URL: &str = "https://authenticate.blomp.com/v2.0/tokens";
 const TENANT_NAME: &str = "storage";
 const APP_DIR: &str = "keplr";
+const DEFAULT_FREE_QUOTA_BYTES: u64 = 40 * 1024 * 1024 * 1024;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct BlompSecrets {
@@ -24,6 +26,8 @@ struct BlompSecrets {
     email: String,
     #[serde(default)]
     password: String,
+    #[serde(default)]
+    quota_bytes: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -35,6 +39,7 @@ struct SwiftSession {
 pub struct BlompProvider {
     email: String,
     password: String,
+    quota_bytes: u64,
     http_client: Client,
 }
 
@@ -53,6 +58,14 @@ impl BlompProvider {
         Ok(Self {
             email: secrets.email,
             password: secrets.password,
+            quota_bytes: if secrets.quota_bytes == 0 {
+                std::env::var(ENV_QUOTA_BYTES)
+                    .ok()
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .unwrap_or(DEFAULT_FREE_QUOTA_BYTES)
+            } else {
+                secrets.quota_bytes
+            },
             http_client: Client::new(),
         })
     }
@@ -75,7 +88,14 @@ impl BlompProvider {
             std::env::var(ENV_EMAIL).ok(),
             std::env::var(ENV_PASSWORD).ok(),
         ) {
-            (Some(email), Some(password)) => Ok(BlompSecrets { email, password }),
+            (Some(email), Some(password)) => Ok(BlompSecrets {
+                email,
+                password,
+                quota_bytes: std::env::var(ENV_QUOTA_BYTES)
+                    .ok()
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .unwrap_or(DEFAULT_FREE_QUOTA_BYTES),
+            }),
             _ => Self::prompt_for_credentials(),
         }
     }
@@ -93,7 +113,14 @@ impl BlompProvider {
             .map_err(anyhow::Error::from)
             .map_err(KeplrError::Other)?;
 
-        Ok(BlompSecrets { email, password })
+        Ok(BlompSecrets {
+            email,
+            password,
+            quota_bytes: std::env::var(ENV_QUOTA_BYTES)
+                .ok()
+                .and_then(|value| value.parse::<u64>().ok())
+                .unwrap_or(DEFAULT_FREE_QUOTA_BYTES),
+        })
     }
 
     async fn verify_access(&self) -> Result<()> {
@@ -268,6 +295,15 @@ impl BlompProvider {
         }
     }
 
+    fn quota_from_container_headers(&self, headers: &HeaderMap) -> Quota {
+        let used_bytes = header_u64(headers, "x-container-bytes-used").unwrap_or(0);
+
+        Quota {
+            used_bytes,
+            total_bytes: self.quota_bytes,
+        }
+    }
+
     fn provider_error(message: String) -> KeplrError {
         KeplrError::Provider {
             provider: PROVIDER_NAME.to_string(),
@@ -358,11 +394,30 @@ impl CloudProvider for BlompProvider {
             .send()
             .await
             .map_err(|err| Self::provider_error(err.to_string()))?;
-        if !response.status().is_success() {
+        if response.status().is_success() {
+            let mut quota = Self::quota_from_headers(response.headers());
+            if quota.total_bytes == 0 {
+                quota.total_bytes = self.quota_bytes;
+            }
+            return Ok(quota);
+        }
+
+        if response.status() != StatusCode::FORBIDDEN {
             return Err(Self::response_error("quota", response).await);
         }
 
-        Ok(Self::quota_from_headers(response.headers()))
+        let container_response = self
+            .http_client
+            .head(self.container_url(&session))
+            .headers(Self::token_headers(&session.token)?)
+            .send()
+            .await
+            .map_err(|err| Self::provider_error(err.to_string()))?;
+        if !container_response.status().is_success() {
+            return Err(Self::response_error("quota fallback", container_response).await);
+        }
+
+        Ok(self.quota_from_container_headers(container_response.headers()))
     }
 
     async fn ping(&self) -> Result<bool> {
@@ -459,5 +514,22 @@ mod tests {
 
         assert_eq!(quota.used_bytes, 1024);
         assert_eq!(quota.total_bytes, 4096);
+    }
+
+    #[test]
+    fn quota_from_container_headers_uses_configured_total() {
+        let provider = BlompProvider {
+            email: "user@example.com".to_string(),
+            password: "secret".to_string(),
+            quota_bytes: 40,
+            http_client: reqwest::Client::new(),
+        };
+        let mut headers = HeaderMap::new();
+        headers.insert("x-container-bytes-used", HeaderValue::from_static("12"));
+
+        let quota = provider.quota_from_container_headers(&headers);
+
+        assert_eq!(quota.used_bytes, 12);
+        assert_eq!(quota.total_bytes, 40);
     }
 }
