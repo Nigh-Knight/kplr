@@ -18,7 +18,7 @@ pub const FIXED_PROVIDER_CATALOG: [&str; 6] = [
     "dropbox",
     "onedrive",
     "mega",
-    "yandex_disk",
+    "blomp",
     "koofr",
 ];
 pub const ACTIVE_TOTAL_SHARDS: u8 = FIXED_PROVIDER_CATALOG.len() as u8;

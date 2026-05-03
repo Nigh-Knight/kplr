@@ -27,7 +27,7 @@ keplr/
 │   ├── cli/commands/{mod.rs, init.rs, shard.rs, recover.rs, list.rs, status.rs}
 │   ├── crypto/{mod.rs, encryption.rs, compression.rs, fragmentation.rs, hashing.rs, key_derivation.rs}
 │   ├── storage/{mod.rs, manifest.rs, config.rs, secrets.rs}
-│   ├── providers/{mod.rs, trait_def.rs, google_drive.rs, dropbox.rs, onedrive.rs, mega.rs, box.rs, mediafire.rs, yandex_disk.rs, koofr.rs}
+│   ├── providers/{mod.rs, trait_def.rs, google_drive.rs, dropbox.rs, onedrive.rs, mega.rs, box.rs, mediafire.rs, blomp.rs, koofr.rs}
 │   └── models/{mod.rs, file_entry.rs, fragment.rs}
 └── tests/
 
@@ -484,7 +484,7 @@ Implement these additional provider modules:
 - src/providers/mega.rs
 - src/providers/box.rs
 - src/providers/mediafire.rs
-- src/providers/yandex_disk.rs
+- src/providers/blomp.rs
 - src/providers/koofr.rs
 
 Requirements for each:
@@ -495,11 +495,11 @@ Requirements for each:
   - "mega"
   - "box"
   - "mediafire"
-  - "yandex_disk"
+  - "blomp"
   - "koofr"
 
 Keep the provider catalog fixed to:
-["google_drive", "dropbox", "onedrive", "mega", "box", "mediafire", "yandex_disk", "koofr"]
+["google_drive", "dropbox", "onedrive", "mega", "box", "mediafire", "blomp", "koofr"]
 
 Do not invent a generic provider plugin system. Just implement the scoped modules.
 ```
@@ -515,7 +515,7 @@ Flow:
 1. Check if config already exists. If so, ask "Reinitialize? This will not delete existing backups." Y/N
 2. Print welcome message
 3. Show the fixed provider catalog with connected/disconnected state:
-   [google_drive, dropbox, onedrive, mega, box, mediafire, yandex_disk, koofr]
+   [google_drive, dropbox, onedrive, mega, box, mediafire, blomp, koofr]
 4. Let the user toggle providers with a multi-select UI
 5. For each newly selected provider:
    a. Print "Authenticating with {provider}..."

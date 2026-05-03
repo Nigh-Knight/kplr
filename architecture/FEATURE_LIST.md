@@ -158,7 +158,7 @@
 ### Provider Layout Model
 
 - [ ] **Fixed provider catalog with full-bucket distribution**
-  - Supported providers: `google_drive`, `dropbox`, `onedrive`, `mega`, `box`, `mediafire`, `yandex_disk`, `koofr`
+  - Supported providers: `google_drive`, `dropbox`, `onedrive`, `mega`, `box`, `mediafire`, `blomp`, `koofr`
   - User authenticates all 8 providers during `keplr init`
   - Every backup uploads 1 shard to each provider
   - Threshold is fixed at 4 and total shards fixed at 8

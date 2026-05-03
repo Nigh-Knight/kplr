@@ -1,3 +1,4 @@
+pub mod blomp;
 pub mod r#box;
 pub mod dropbox;
 pub mod google_drive;
@@ -6,7 +7,6 @@ pub mod mediafire;
 pub mod mega;
 pub mod onedrive;
 pub mod trait_def;
-pub mod yandex_disk;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -24,7 +24,7 @@ pub fn provider_secret_file(name: &str) -> Result<&'static str> {
         "mega" => Ok("mega.json"),
         "box" => Ok("box.json"),
         "mediafire" => Ok("mediafire.json"),
-        "yandex_disk" => Ok("yandex_disk.json"),
+        "blomp" => Ok("blomp.json"),
         "koofr" => Ok("koofr.json"),
         other => Err(KeplrError::Config(format!("unknown provider: {other}"))),
     }
@@ -50,8 +50,8 @@ pub async fn authenticate_provider(name: &str) -> Result<()> {
         "mediafire" => {
             mediafire::MediaFireProvider::authenticate().await?;
         }
-        "yandex_disk" => {
-            yandex_disk::YandexDiskProvider::authenticate().await?;
+        "blomp" => {
+            blomp::BlompProvider::authenticate().await?;
         }
         "koofr" => {
             koofr::KoofrProvider::authenticate().await?;
@@ -242,7 +242,7 @@ pub async fn load_provider(name: &str) -> Result<Box<dyn CloudProvider>> {
         "mega" => Ok(Box::new(mega::MegaProvider::new().await?)),
         "box" => Ok(Box::new(r#box::BoxProvider::new().await?)),
         "mediafire" => Ok(Box::new(mediafire::MediaFireProvider::new().await?)),
-        "yandex_disk" => Ok(Box::new(yandex_disk::YandexDiskProvider::new().await?)),
+        "blomp" => Ok(Box::new(blomp::BlompProvider::new().await?)),
         "koofr" => Ok(Box::new(koofr::KoofrProvider::new().await?)),
         other => Err(KeplrError::Config(format!("unknown provider: {other}"))),
     }

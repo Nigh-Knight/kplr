@@ -49,7 +49,7 @@ keplr/
 │   │   ├── mega.rs
 │   │   ├── box.rs
 │   │   ├── mediafire.rs
-│   │   ├── yandex_disk.rs
+│   │   ├── blomp.rs
 │   │   └── koofr.rs
 │   └── models/
 │       ├── mod.rs
