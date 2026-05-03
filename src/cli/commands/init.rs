@@ -29,13 +29,18 @@ pub async fn run() -> Result<()> {
             .map(ProviderState::is_saved)
             .unwrap_or(false);
         let should_be_connected = selected_providers.contains(&provider_name);
+        let is_connected = provider_states
+            .iter()
+            .find(|state| state.name == provider_name)
+            .map(|state| state.connected)
+            .unwrap_or(false);
 
-        match (was_connected, should_be_connected) {
-            (true, false) => {
+        match (was_connected, should_be_connected, is_connected) {
+            (true, false, _) => {
                 disconnect_provider(provider).await?;
                 println!("{}", format!("\u{2713} {provider} disconnected").yellow());
             }
-            (false, true) => {
+            (false, true, _) | (true, true, false) => {
                 println!("Authenticating with {provider}...");
                 match authenticate_provider(provider).await {
                     Ok(()) => {

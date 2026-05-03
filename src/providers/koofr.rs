@@ -12,7 +12,8 @@ use crate::storage::secrets::{load_secret_async, save_secret_async};
 
 const PROVIDER_NAME: &str = "koofr";
 const SECRET_FILE: &str = "koofr.json";
-const ENV_TOKEN: &str = "KEPLR_KOOFR_API_TOKEN";
+const ENV_APP_PASSWORD: &str = "KEPLR_KOOFR_APP_PASSWORD";
+const ENV_LEGACY_API_TOKEN: &str = "KEPLR_KOOFR_API_TOKEN";
 const ENV_USERNAME: &str = "KEPLR_KOOFR_USERNAME";
 const ENV_PASSWORD: &str = "KEPLR_KOOFR_PASSWORD";
 const DAV_ROOT: &str = "https://app.koofr.net/dav/Koofr";
@@ -23,6 +24,8 @@ const APP_DIR: &str = "keplr";
 struct KoofrSecrets {
     #[serde(default)]
     api_token: String,
+    #[serde(default)]
+    app_password: String,
     #[serde(default)]
     username: String,
     #[serde(default)]
@@ -41,8 +44,9 @@ impl KoofrProvider {
 
     pub async fn authenticate() -> Result<Self> {
         if let Ok(provider) = Self::new().await {
-            provider.verify_access().await?;
-            return Ok(provider);
+            if provider.verify_access().await.is_ok() {
+                return Ok(provider);
+            }
         }
 
         let secrets = Self::prompt_or_load_secrets()?;
@@ -53,10 +57,13 @@ impl KoofrProvider {
     }
 
     fn from_secrets(secrets: &KoofrSecrets) -> Result<Self> {
-        let credentials = if !secrets.username.trim().is_empty() && !secrets.password.is_empty() {
-            format!("{}:{}", secrets.username.trim(), secrets.password)
-        } else if !secrets.api_token.trim().is_empty() {
-            secrets.api_token.trim().to_string()
+        let password = if !secrets.app_password.is_empty() {
+            &secrets.app_password
+        } else {
+            &secrets.password
+        };
+        let credentials = if !secrets.username.trim().is_empty() && !password.is_empty() {
+            format!("{}:{}", secrets.username.trim(), password)
         } else {
             return Err(KeplrError::AuthFailed {
                 provider: PROVIDER_NAME.to_string(),
@@ -73,17 +80,21 @@ impl KoofrProvider {
         match (
             std::env::var(ENV_USERNAME).ok(),
             std::env::var(ENV_PASSWORD).ok(),
-            std::env::var(ENV_TOKEN).ok(),
+            std::env::var(ENV_APP_PASSWORD)
+                .ok()
+                .or_else(|| std::env::var(ENV_LEGACY_API_TOKEN).ok()),
         ) {
             (Some(username), Some(password), _) => Ok(KoofrSecrets {
                 username,
                 password,
+                app_password: String::new(),
                 api_token: String::new(),
             }),
-            (_, _, Some(api_token)) => Ok(KoofrSecrets {
-                api_token,
-                username: String::new(),
+            (Some(username), _, Some(app_password)) => Ok(KoofrSecrets {
+                username,
                 password: String::new(),
+                app_password,
+                api_token: String::new(),
             }),
             _ => Self::prompt_for_credentials(),
         }
@@ -97,15 +108,16 @@ impl KoofrProvider {
             .map_err(anyhow::Error::from)
             .map_err(KeplrError::Other)?;
         let password = Password::with_theme(&theme)
-            .with_prompt("Koofr app password")
+            .with_prompt("Koofr WebDAV app password")
             .interact()
             .map_err(anyhow::Error::from)
             .map_err(KeplrError::Other)?;
 
         Ok(KoofrSecrets {
             api_token: String::new(),
+            app_password: password,
             username,
-            password,
+            password: String::new(),
         })
     }
 
@@ -238,6 +250,10 @@ impl KoofrProvider {
         let body = body.trim();
         if body.is_empty() {
             Self::provider_error(format!("{operation} failed with status {status}"))
+        } else if status == StatusCode::UNAUTHORIZED {
+            Self::provider_error(format!(
+                "{operation} failed with status {status}: {body}. Koofr WebDAV requires an app-specific password generated in Koofr Preferences, not your account password"
+            ))
         } else {
             Self::provider_error(format!("{operation} failed with status {status}: {body}"))
         }
@@ -399,5 +415,31 @@ mod tests {
 
         assert_eq!(quota.used_bytes, 1024);
         assert_eq!(quota.total_bytes, 3072);
+    }
+
+    #[test]
+    fn from_secrets_rejects_token_without_username() {
+        let secrets = super::KoofrSecrets {
+            api_token: "token".to_string(),
+            username: String::new(),
+            password: String::new(),
+            app_password: String::new(),
+        };
+
+        assert!(KoofrProvider::from_secrets(&secrets).is_err());
+    }
+
+    #[test]
+    fn from_secrets_prefers_app_password_for_webdav_basic_auth() {
+        let secrets = super::KoofrSecrets {
+            api_token: String::new(),
+            username: "user@example.com".to_string(),
+            password: "account-password".to_string(),
+            app_password: "webdav-password".to_string(),
+        };
+
+        let provider = KoofrProvider::from_secrets(&secrets).expect("valid credentials");
+
+        assert_eq!(provider.credentials, "user@example.com:webdav-password");
     }
 }
