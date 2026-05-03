@@ -77,6 +77,7 @@ pub async fn run() -> Result<()> {
 
     let mut has_down_provider = false;
     let mut providers_with_space = 0usize;
+    let mut total_available_bytes = 0u64;
     for row in &rows {
         if !row.online {
             has_down_provider = true;
@@ -90,12 +91,27 @@ pub async fn run() -> Result<()> {
             .total_bytes
             .map(human_size)
             .unwrap_or_else(|| "-".to_string());
+        let available = row
+            .available_bytes()
+            .map(human_size)
+            .unwrap_or_else(|| "-".to_string());
 
         if row.has_free_space() {
             providers_with_space += 1;
         }
 
-        layout.print_row(row, &used, &capacity);
+        if let Some(bytes) = row.available_bytes() {
+            total_available_bytes = total_available_bytes.saturating_add(bytes);
+        }
+
+        layout.print_row(row, &used, &capacity, &available);
+    }
+
+    if providers_with_space > 0 {
+        println!(
+            "Total available: {} across {providers_with_space} provider(s)",
+            human_size(total_available_bytes)
+        );
     }
 
     if providers_with_space < write_threshold {
@@ -129,11 +145,15 @@ struct StatusRow {
 }
 
 impl StatusRow {
+    fn available_bytes(&self) -> Option<u64> {
+        match (self.online, self.used_bytes, self.total_bytes) {
+            (true, Some(used), Some(total)) => Some(total.saturating_sub(used)),
+            _ => None,
+        }
+    }
+
     fn has_free_space(&self) -> bool {
-        matches!(
-            (self.online, self.used_bytes, self.total_bytes),
-            (true, Some(used), Some(total)) if total > used
-        )
+        matches!(self.available_bytes(), Some(available) if available > 0)
     }
 }
 
@@ -163,7 +183,7 @@ impl StatusLayout {
             .clamp(8, 16);
 
         if width >= 88 {
-            let fixed_width = provider_width + 6 + 10 + 10 + 9 + 5;
+            let fixed_width = provider_width + 6 + 10 + 10 + 10 + 9 + 6;
             return Self {
                 width,
                 provider_width,
@@ -194,11 +214,12 @@ impl StatusLayout {
         match self.kind {
             StatusLayoutKind::Wide => {
                 println!(
-                    "{:<provider_width$} {:<6} {:>10} {:>10} {:>9} Notes",
+                    "{:<provider_width$} {:<6} {:>10} {:>10} {:>10} {:>9} Notes",
                     "Provider",
                     "Status",
                     "Used",
                     "Capacity",
+                    "Available",
                     "Fragments",
                     provider_width = self.provider_width
                 );
@@ -220,7 +241,7 @@ impl StatusLayout {
         println!("{}", "-".repeat(self.width));
     }
 
-    fn print_row(&self, row: &StatusRow, used: &str, capacity: &str) {
+    fn print_row(&self, row: &StatusRow, used: &str, capacity: &str, available: &str) {
         let status_text = if row.online { "OK" } else { "Down" };
         let status_cell = format!("{status_text:<6}");
         let status = if row.online {
@@ -234,18 +255,19 @@ impl StatusLayout {
         match self.kind {
             StatusLayoutKind::Wide => {
                 println!(
-                    "{:<provider_width$} {} {:>10} {:>10} {:>9} {}",
+                    "{:<provider_width$} {} {:>10} {:>10} {:>10} {:>9} {}",
                     provider,
                     status,
                     used,
                     capacity,
+                    available,
                     row.fragment_count,
                     note,
                     provider_width = self.provider_width
                 );
             }
             StatusLayoutKind::Medium => {
-                let storage = truncate_text(&format!("{used}/{capacity}"), 21);
+                let storage = truncate_text(&format!("{used}/{capacity} ({available} free)"), 21);
                 println!(
                     "{:<provider_width$} {} {:>21} {:>7} {}",
                     provider,
@@ -258,7 +280,10 @@ impl StatusLayout {
             }
             StatusLayoutKind::Stacked => {
                 let summary_width = self.width.saturating_sub(18).max(12);
-                let storage = truncate_text(&format!("{used}/{capacity}"), summary_width);
+                let storage = truncate_text(
+                    &format!("{used}/{capacity} ({available} free)"),
+                    summary_width,
+                );
                 println!("{} {}", provider.bold(), status);
                 println!("  storage: {storage}");
                 println!("  fragments: {}", row.fragment_count);
@@ -346,13 +371,16 @@ mod tests {
     fn row_has_free_space_only_when_online_with_remaining_capacity() {
         let mut row = rows().remove(0);
         assert!(row.has_free_space());
+        assert_eq!(row.available_bytes(), Some(1));
 
         row.used_bytes = Some(2);
         row.total_bytes = Some(2);
         assert!(!row.has_free_space());
+        assert_eq!(row.available_bytes(), Some(0));
 
         row.used_bytes = None;
         row.total_bytes = None;
         assert!(!row.has_free_space());
+        assert_eq!(row.available_bytes(), None);
     }
 }

@@ -15,6 +15,7 @@ const ENV_TOKEN: &str = "KEPLR_KOOFR_API_TOKEN";
 const ENV_USERNAME: &str = "KEPLR_KOOFR_USERNAME";
 const ENV_PASSWORD: &str = "KEPLR_KOOFR_PASSWORD";
 const DAV_ROOT: &str = "https://app.koofr.net/dav/Koofr";
+const DAV_ACCOUNT_ROOT: &str = "https://app.koofr.net/dav";
 const APP_DIR: &str = "keplr";
 
 #[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]
@@ -108,7 +109,7 @@ impl KoofrProvider {
         Err(Self::response_error("create directory", response).await)
     }
 
-    async fn propfind_quota(&self) -> Result<String> {
+    async fn propfind_quota_at(&self, url: &str) -> Result<String> {
         let method =
             Method::from_bytes(b"PROPFIND").map_err(|err| Self::provider_error(err.to_string()))?;
         let body = r#"<?xml version="1.0" encoding="utf-8" ?>
@@ -121,7 +122,7 @@ impl KoofrProvider {
 
         let response = self
             .http_client
-            .request(method, format!("{DAV_ROOT}/"))
+            .request(method, url)
             .header(AUTHORIZATION, self.auth_header())
             .header("Depth", "0")
             .header(CONTENT_TYPE, "application/xml; charset=utf-8")
@@ -140,7 +141,20 @@ impl KoofrProvider {
             .map_err(|err| Self::provider_error(err.to_string()))
     }
 
-    fn parse_xml_number(xml: &str, tag: &str) -> u64 {
+    async fn propfind_quota(&self) -> Result<String> {
+        for url in [format!("{DAV_ROOT}/"), format!("{DAV_ACCOUNT_ROOT}/")] {
+            let xml = self.propfind_quota_at(&url).await?;
+            if Self::quota_from_xml(&xml).is_some() {
+                return Ok(xml);
+            }
+        }
+
+        Err(Self::provider_error(
+            "quota response did not include used and available bytes".to_string(),
+        ))
+    }
+
+    fn parse_xml_number(xml: &str, tag: &str) -> Option<u64> {
         let local_tag = tag.rsplit(':').next().unwrap_or(tag);
         let mut remainder = xml;
 
@@ -169,11 +183,20 @@ impl KoofrProvider {
             return remainder
                 .split('<')
                 .next()
-                .and_then(|value| value.trim().parse::<u64>().ok())
-                .unwrap_or(0);
+                .and_then(|value| value.trim().parse::<u64>().ok());
         }
 
-        0
+        None
+    }
+
+    fn quota_from_xml(xml: &str) -> Option<Quota> {
+        let available = Self::parse_xml_number(xml, "quota-available-bytes")?;
+        let used = Self::parse_xml_number(xml, "quota-used-bytes")?;
+
+        Some(Quota {
+            used_bytes: used,
+            total_bytes: used.saturating_add(available),
+        })
     }
 
     async fn response_error(operation: &str, response: Response) -> KeplrError {
@@ -267,12 +290,10 @@ impl CloudProvider for KoofrProvider {
 
     async fn quota(&self) -> Result<Quota> {
         let xml = self.propfind_quota().await?;
-        let available = Self::parse_xml_number(&xml, "quota-available-bytes");
-        let used = Self::parse_xml_number(&xml, "quota-used-bytes");
-
-        Ok(Quota {
-            used_bytes: used,
-            total_bytes: used.saturating_add(available),
+        Self::quota_from_xml(&xml).ok_or_else(|| {
+            Self::provider_error(
+                "quota response did not include used and available bytes".to_string(),
+            )
         })
     }
 
@@ -302,11 +323,48 @@ mod tests {
 
         assert_eq!(
             KoofrProvider::parse_xml_number(xml, "quota-used-bytes"),
-            123
+            Some(123)
         );
         assert_eq!(
             KoofrProvider::parse_xml_number(xml, "quota-available-bytes"),
-            456
+            Some(456)
         );
+    }
+
+    #[test]
+    fn quota_from_xml_returns_none_when_quota_properties_are_missing() {
+        let xml = r#"
+            <d:multistatus xmlns:d="DAV:">
+              <d:response>
+                <d:propstat>
+                  <d:prop />
+                  <d:status>HTTP/1.1 404 Not Found</d:status>
+                </d:propstat>
+              </d:response>
+            </d:multistatus>
+        "#;
+
+        assert!(KoofrProvider::quota_from_xml(xml).is_none());
+    }
+
+    #[test]
+    fn quota_from_xml_adds_used_and_available_bytes() {
+        let xml = r#"
+            <d:multistatus xmlns:d="DAV:">
+              <d:response>
+                <d:propstat>
+                  <d:prop>
+                    <d:quota-used-bytes>1024</d:quota-used-bytes>
+                    <d:quota-available-bytes>2048</d:quota-available-bytes>
+                  </d:prop>
+                </d:propstat>
+              </d:response>
+            </d:multistatus>
+        "#;
+
+        let quota = KoofrProvider::quota_from_xml(xml).expect("quota is present");
+
+        assert_eq!(quota.used_bytes, 1024);
+        assert_eq!(quota.total_bytes, 3072);
     }
 }
