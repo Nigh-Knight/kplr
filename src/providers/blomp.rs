@@ -1,12 +1,10 @@
-use std::path::{Path, PathBuf};
-use std::process::Stdio;
-
 use async_trait::async_trait;
 use dialoguer::{theme::ColorfulTheme, Input, Password};
+use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE};
+use reqwest::{Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
-use tokio::process::Command;
+use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedSender;
-use uuid::Uuid;
 
 use crate::error::{KeplrError, Result};
 use crate::providers::{CloudProvider, Quota};
@@ -16,6 +14,9 @@ const PROVIDER_NAME: &str = "blomp";
 const SECRET_FILE: &str = "blomp.json";
 const ENV_EMAIL: &str = "KEPLR_BLOMP_EMAIL";
 const ENV_PASSWORD: &str = "KEPLR_BLOMP_PASSWORD";
+const AUTH_URL: &str = "https://authenticate.blomp.com/v2.0/tokens";
+const TENANT_NAME: &str = "storage";
+const CONTAINER_NAME: &str = "keplr";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct BlompSecrets {
@@ -25,22 +26,16 @@ struct BlompSecrets {
     password: String,
 }
 
-#[derive(Debug, Deserialize)]
-struct HelperResponse {
-    ok: bool,
-    #[serde(default)]
-    error: String,
-    #[serde(default)]
-    file_id: String,
-    #[serde(default)]
-    used_bytes: u64,
-    #[serde(default)]
-    total_bytes: u64,
+#[derive(Debug, Clone)]
+struct SwiftSession {
+    token: String,
+    storage_url: String,
 }
 
 pub struct BlompProvider {
     email: String,
     password: String,
+    http_client: Client,
 }
 
 impl BlompProvider {
@@ -58,6 +53,7 @@ impl BlompProvider {
         Ok(Self {
             email: secrets.email,
             password: secrets.password,
+            http_client: Client::new(),
         })
     }
 
@@ -101,68 +97,139 @@ impl BlompProvider {
     }
 
     async fn verify_access(&self) -> Result<()> {
-        self.run_helper(["ping"]).await.map(|_| ())
+        let session = self.authenticate_swift().await?;
+        self.ensure_container(&session).await
     }
 
-    async fn run_helper<I, S>(&self, args: I) -> Result<HelperResponse>
-    where
-        I: IntoIterator<Item = S>,
-        S: AsRef<str>,
-    {
-        let helper_path = Self::helper_path();
-        let mut command = Command::new("python3");
-        command
-            .arg(helper_path)
-            .args(args.into_iter().map(|arg| arg.as_ref().to_string()))
-            .env(ENV_EMAIL, &self.email)
-            .env(ENV_PASSWORD, &self.password)
-            .stdin(Stdio::null());
-
-        let output = command.output().await.map_err(|err| {
-            Self::provider_error(format!("failed to run Blomp helper with python3: {err}"))
-        })?;
-
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let response = serde_json::from_str::<HelperResponse>(stdout.trim()).map_err(|err| {
-            Self::provider_error(format!(
-                "invalid Blomp helper response: {err}: {}",
-                stdout.trim()
-            ))
-        })?;
-
-        if output.status.success() && response.ok {
-            return Ok(response);
-        }
-
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let detail = if !response.error.trim().is_empty() {
-            response.error
-        } else if !stderr.trim().is_empty() {
-            stderr.trim().to_string()
-        } else {
-            "unknown Blomp helper failure".to_string()
-        };
-
-        Err(Self::provider_error(detail))
-    }
-
-    fn helper_path() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("scripts")
-            .join("blomp_helper.py")
-    }
-
-    async fn write_temp_file(&self, file_name: &str, data: &[u8]) -> Result<PathBuf> {
-        let sanitized = Path::new(file_name)
-            .file_name()
-            .and_then(|name| name.to_str())
-            .filter(|name| !name.is_empty())
-            .unwrap_or("fragment.bin");
-        let path = std::env::temp_dir().join(format!("keplr-blomp-{}-{sanitized}", Uuid::new_v4()));
-        tokio::fs::write(&path, data)
+    async fn authenticate_swift(&self) -> Result<SwiftSession> {
+        let body = json!({
+            "auth": {
+                "tenantName": TENANT_NAME,
+                "passwordCredentials": {
+                    "username": self.email,
+                    "password": self.password,
+                }
+            }
+        });
+        let response = self
+            .http_client
+            .post(AUTH_URL)
+            .header(CONTENT_TYPE, "application/json")
+            .json(&body)
+            .send()
             .await
             .map_err(|err| Self::provider_error(err.to_string()))?;
-        Ok(path)
+
+        if !response.status().is_success() {
+            return Err(Self::response_error("auth", response).await);
+        }
+
+        let json = response
+            .json::<Value>()
+            .await
+            .map_err(|err| Self::provider_error(err.to_string()))?;
+
+        let token = json
+            .pointer("/access/token/id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| Self::provider_error("auth response missing token".to_string()))?
+            .to_string();
+        let storage_url = Self::storage_url_from_auth_response(&json).ok_or_else(|| {
+            Self::provider_error("auth response missing Swift storage URL".to_string())
+        })?;
+
+        Ok(SwiftSession { token, storage_url })
+    }
+
+    fn storage_url_from_auth_response(json: &Value) -> Option<String> {
+        json.pointer("/access/serviceCatalog")
+            .and_then(Value::as_array)?
+            .iter()
+            .find(|service| {
+                service
+                    .get("type")
+                    .and_then(Value::as_str)
+                    .is_some_and(|kind| kind == "object-store" || kind == "object_store")
+            })
+            .and_then(|service| service.get("endpoints"))
+            .and_then(Value::as_array)?
+            .iter()
+            .find_map(|endpoint| {
+                endpoint
+                    .get("publicURL")
+                    .or_else(|| endpoint.get("publicUrl"))
+                    .and_then(Value::as_str)
+                    .map(|url| url.trim_end_matches('/').to_string())
+            })
+    }
+
+    async fn ensure_container(&self, session: &SwiftSession) -> Result<()> {
+        let response = self
+            .http_client
+            .put(Self::container_url(session))
+            .header("X-Auth-Token", &session.token)
+            .send()
+            .await
+            .map_err(|err| Self::provider_error(err.to_string()))?;
+
+        match response.status() {
+            StatusCode::CREATED | StatusCode::ACCEPTED | StatusCode::NO_CONTENT => Ok(()),
+            status if status.is_success() => Ok(()),
+            _ => Err(Self::response_error("create container", response).await),
+        }
+    }
+
+    fn container_url(session: &SwiftSession) -> String {
+        format!(
+            "{}/{}",
+            session.storage_url,
+            encode_path_segment(CONTAINER_NAME)
+        )
+    }
+
+    fn object_url(session: &SwiftSession, object_name: &str) -> String {
+        format!(
+            "{}/{}",
+            Self::container_url(session),
+            encode_path(object_name.trim_start_matches('/'))
+        )
+    }
+
+    fn object_name_from_file_id(file_id: &str) -> Result<String> {
+        let path = file_id.trim_start_matches('/');
+        let prefix = format!("{CONTAINER_NAME}/");
+        let object_name = path.strip_prefix(&prefix).unwrap_or(path);
+
+        if object_name.is_empty() {
+            return Err(Self::provider_error(
+                "missing Blomp object name".to_string(),
+            ));
+        }
+
+        Ok(object_name.to_string())
+    }
+
+    async fn response_error(operation: &str, response: Response) -> KeplrError {
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+        let body = body.trim();
+        if body.is_empty() {
+            Self::provider_error(format!("{operation} failed with status {status}"))
+        } else {
+            Self::provider_error(format!("{operation} failed with status {status}: {body}"))
+        }
+    }
+
+    fn quota_from_headers(headers: &HeaderMap) -> Quota {
+        let used_bytes = header_u64(headers, "x-account-bytes-used").unwrap_or(0);
+        let total_bytes = header_u64(headers, "x-account-meta-quota-bytes")
+            .or_else(|| header_u64(headers, "x-account-quota-bytes"))
+            .unwrap_or(0);
+
+        Quota {
+            used_bytes,
+            total_bytes,
+        }
     }
 
     fn provider_error(message: String) -> KeplrError {
@@ -185,54 +252,175 @@ impl CloudProvider for BlompProvider {
         data: &[u8],
         progress: Option<UnboundedSender<u64>>,
     ) -> Result<String> {
-        let temp_path = self.write_temp_file(file_name, data).await?;
+        let session = self.authenticate_swift().await?;
+        self.ensure_container(&session).await?;
         let response = self
-            .run_helper(["upload", temp_path.to_string_lossy().as_ref(), file_name])
-            .await;
-        let _ = tokio::fs::remove_file(&temp_path).await;
+            .http_client
+            .put(Self::object_url(&session, file_name))
+            .header("X-Auth-Token", &session.token)
+            .header(CONTENT_TYPE, "application/octet-stream")
+            .body(data.to_vec())
+            .send()
+            .await
+            .map_err(|err| Self::provider_error(err.to_string()))?;
+        if !response.status().is_success() {
+            return Err(Self::response_error("upload", response).await);
+        }
 
-        let response = response?;
         if let Some(progress) = progress {
             let _ = progress.send(data.len() as u64);
         }
 
-        Ok(response.file_id)
+        Ok(format!("/{CONTAINER_NAME}/{file_name}"))
     }
 
     async fn download(&self, file_id: &str) -> Result<Vec<u8>> {
-        let temp_path = std::env::temp_dir().join(format!("keplr-blomp-dl-{}", Uuid::new_v4()));
-        self.run_helper(["download", file_id, temp_path.to_string_lossy().as_ref()])
-            .await?;
-        let bytes = tokio::fs::read(&temp_path)
+        let session = self.authenticate_swift().await?;
+        let object_name = Self::object_name_from_file_id(file_id)?;
+        let response = self
+            .http_client
+            .get(Self::object_url(&session, &object_name))
+            .header("X-Auth-Token", &session.token)
+            .send()
             .await
             .map_err(|err| Self::provider_error(err.to_string()))?;
-        let _ = tokio::fs::remove_file(&temp_path).await;
-        Ok(bytes)
+        if !response.status().is_success() {
+            return Err(Self::response_error("download", response).await);
+        }
+
+        response
+            .bytes()
+            .await
+            .map(|bytes| bytes.to_vec())
+            .map_err(|err| Self::provider_error(err.to_string()))
     }
 
     async fn delete(&self, file_id: &str) -> Result<()> {
-        self.run_helper(["delete", file_id]).await.map(|_| ())
+        let session = self.authenticate_swift().await?;
+        let object_name = Self::object_name_from_file_id(file_id)?;
+        let response = self
+            .http_client
+            .delete(Self::object_url(&session, &object_name))
+            .header("X-Auth-Token", &session.token)
+            .send()
+            .await
+            .map_err(|err| Self::provider_error(err.to_string()))?;
+        if response.status().is_success() || response.status() == StatusCode::NOT_FOUND {
+            return Ok(());
+        }
+
+        Err(Self::response_error("delete", response).await)
     }
 
     async fn quota(&self) -> Result<Quota> {
-        let response = self.run_helper(["quota"]).await?;
-        Ok(Quota {
-            used_bytes: response.used_bytes,
-            total_bytes: response.total_bytes,
-        })
+        let session = self.authenticate_swift().await?;
+        let response = self
+            .http_client
+            .head(&session.storage_url)
+            .header("X-Auth-Token", &session.token)
+            .send()
+            .await
+            .map_err(|err| Self::provider_error(err.to_string()))?;
+        if !response.status().is_success() {
+            return Err(Self::response_error("quota", response).await);
+        }
+
+        Ok(Self::quota_from_headers(response.headers()))
     }
 
     async fn ping(&self) -> Result<bool> {
-        self.run_helper(["ping"]).await.map(|_| true)
+        self.verify_access().await.map(|_| true)
     }
+}
+
+fn encode_path(path: &str) -> String {
+    path.split('/')
+        .map(encode_path_segment)
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn encode_path_segment(segment: &str) -> String {
+    let mut encoded = String::new();
+    for byte in segment.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(byte as char);
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}
+
+fn header_u64(headers: &HeaderMap, name: &str) -> Option<u64> {
+    headers
+        .get(name)
+        .and_then(|value: &HeaderValue| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::BlompProvider;
+    use reqwest::header::{HeaderMap, HeaderValue};
+    use serde_json::json;
+
+    use super::{encode_path, BlompProvider};
 
     #[test]
-    fn helper_path_points_to_script() {
-        assert!(BlompProvider::helper_path().ends_with("scripts/blomp_helper.py"));
+    fn storage_url_from_auth_response_reads_object_store_public_url() {
+        let json = json!({
+            "access": {
+                "token": {
+                    "id": "token-123"
+                },
+                "serviceCatalog": [
+                    {
+                        "type": "object-store",
+                        "endpoints": [
+                            {
+                                "publicURL": "https://swift.example/v1/AUTH_test/"
+                            }
+                        ]
+                    }
+                ]
+            }
+        });
+
+        assert_eq!(
+            BlompProvider::storage_url_from_auth_response(&json).as_deref(),
+            Some("https://swift.example/v1/AUTH_test")
+        );
+    }
+
+    #[test]
+    fn object_name_accepts_legacy_container_prefixed_file_ids() {
+        assert_eq!(
+            BlompProvider::object_name_from_file_id("/keplr/fragment.bin").unwrap(),
+            "fragment.bin"
+        );
+        assert_eq!(
+            BlompProvider::object_name_from_file_id("fragment.bin").unwrap(),
+            "fragment.bin"
+        );
+    }
+
+    #[test]
+    fn encode_path_escapes_each_segment_without_escaping_slashes() {
+        assert_eq!(encode_path("folder/a b#.bin"), "folder/a%20b%23.bin");
+    }
+
+    #[test]
+    fn quota_from_headers_reads_used_and_total_bytes() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-account-bytes-used", HeaderValue::from_static("1024"));
+        headers.insert(
+            "x-account-meta-quota-bytes",
+            HeaderValue::from_static("4096"),
+        );
+
+        let quota = BlompProvider::quota_from_headers(&headers);
+
+        assert_eq!(quota.used_bytes, 1024);
+        assert_eq!(quota.total_bytes, 4096);
     }
 }
