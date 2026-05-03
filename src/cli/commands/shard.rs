@@ -380,20 +380,36 @@ async fn load_provider_capacities(provider_names: &[String]) -> Result<Vec<Provi
     let mut capacities = Vec::new();
     for provider_name in provider_names {
         match load_provider(provider_name).await {
-            Ok(provider) => match provider.quota().await {
-                Ok(Quota {
-                    used_bytes,
-                    total_bytes,
-                }) => {
-                    capacities.push(ProviderCapacity {
-                        name: provider_name.clone(),
-                        remaining_bytes: total_bytes.saturating_sub(used_bytes),
-                    });
+            Ok(provider) => {
+                match provider.quota().await {
+                    Ok(Quota {
+                        used_bytes,
+                        total_bytes,
+                    }) => {
+                        capacities.push(ProviderCapacity {
+                            name: provider_name.clone(),
+                            remaining_bytes: total_bytes.saturating_sub(used_bytes),
+                        });
+                    }
+                    Err(err) => match provider.ping().await {
+                        Ok(true) => {
+                            eprintln!(
+                                "Warning: quota unavailable for {provider_name}; using provider and letting upload report capacity errors: {err}"
+                            );
+                            capacities.push(ProviderCapacity {
+                                name: provider_name.clone(),
+                                remaining_bytes: u64::MAX,
+                            });
+                        }
+                        Ok(false) => {
+                            eprintln!("Warning: skipping {provider_name} for this run: provider is offline");
+                        }
+                        Err(ping_err) => {
+                            eprintln!("Warning: skipping {provider_name} for this run: {ping_err}");
+                        }
+                    },
                 }
-                Err(err) => {
-                    eprintln!("Warning: skipping {provider_name} for this run: {err}");
-                }
-            },
+            }
             Err(err) => {
                 eprintln!("Warning: skipping {provider_name} for this run: {err}");
             }

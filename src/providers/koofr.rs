@@ -347,7 +347,7 @@ impl CloudProvider for KoofrProvider {
     }
 
     async fn ping(&self) -> Result<bool> {
-        self.propfind_quota().await.map(|_| true)
+        self.verify_access().await.map(|_| true)
     }
 }
 

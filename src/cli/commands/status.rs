@@ -76,7 +76,7 @@ pub async fn run() -> Result<()> {
     layout.print_header();
 
     let mut has_down_provider = false;
-    let mut providers_with_space = 0usize;
+    let mut usable_providers = 0usize;
     let mut total_available_bytes = 0u64;
     for row in &rows {
         if !row.online {
@@ -96,8 +96,8 @@ pub async fn run() -> Result<()> {
             .map(human_size)
             .unwrap_or_else(|| "-".to_string());
 
-        if row.has_free_space() {
-            providers_with_space += 1;
+        if row.is_usable_for_sharding() {
+            usable_providers += 1;
         }
 
         if let Some(bytes) = row.available_bytes() {
@@ -107,18 +107,18 @@ pub async fn run() -> Result<()> {
         layout.print_row(row, &used, &capacity, &available);
     }
 
-    if providers_with_space > 0 {
+    if total_available_bytes > 0 {
         println!(
-            "Total available: {} across {providers_with_space} provider(s)",
+            "Reported available: {} across provider(s) with quota data",
             human_size(total_available_bytes)
         );
     }
 
-    if providers_with_space < write_threshold {
+    if usable_providers < write_threshold {
         println!(
             "{}",
             format!(
-                "Warning: only {providers_with_space} provider(s) report free space; sharding requires {write_threshold}."
+                "Warning: only {usable_providers} usable provider(s); sharding requires {write_threshold}."
             )
             .yellow()
         );
@@ -154,6 +154,10 @@ impl StatusRow {
 
     fn has_free_space(&self) -> bool {
         matches!(self.available_bytes(), Some(available) if available > 0)
+    }
+
+    fn is_usable_for_sharding(&self) -> bool {
+        self.online && (self.has_free_space() || self.available_bytes().is_none())
     }
 }
 
@@ -372,15 +376,21 @@ mod tests {
         let mut row = rows().remove(0);
         assert!(row.has_free_space());
         assert_eq!(row.available_bytes(), Some(1));
+        assert!(row.is_usable_for_sharding());
 
         row.used_bytes = Some(2);
         row.total_bytes = Some(2);
         assert!(!row.has_free_space());
         assert_eq!(row.available_bytes(), Some(0));
+        assert!(!row.is_usable_for_sharding());
 
         row.used_bytes = None;
         row.total_bytes = None;
         assert!(!row.has_free_space());
         assert_eq!(row.available_bytes(), None);
+        assert!(row.is_usable_for_sharding());
+
+        row.online = false;
+        assert!(!row.is_usable_for_sharding());
     }
 }

@@ -244,7 +244,12 @@ impl BlompProvider {
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         let body = body.trim();
-        if body.is_empty() {
+        if operation == "quota" && status == StatusCode::FORBIDDEN {
+            Self::provider_error(
+                "quota unavailable: Blomp Swift account endpoint returned 403 Forbidden"
+                    .to_string(),
+            )
+        } else if body.is_empty() {
             Self::provider_error(format!("{operation} failed with status {status}"))
         } else {
             Self::provider_error(format!("{operation} failed with status {status}: {body}"))
