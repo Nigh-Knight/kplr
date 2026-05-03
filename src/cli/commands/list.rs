@@ -208,7 +208,7 @@ mod tests {
 
     #[test]
     fn dir_prefix_returns_parent_path() {
-        assert_eq!(dir_prefix("crushes/abigail/photo.png"), "crushes");
+        assert_eq!(dir_prefix("documents/reports/photo.png"), "documents");
     }
 
     #[test]

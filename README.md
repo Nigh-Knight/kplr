@@ -4,11 +4,11 @@ Encrypted distributed backup using Shamir's Secret Sharing.
 
 ## What is keplr?
 
-`keplr` is a CLI tool that backs up a file by compressing it, encrypting it, splitting the encrypted blob into shards, and storing those shards across multiple cloud providers. The design goal is simple resilience: no single provider holds the full backup, but any 4 of the 6 shards can reconstruct it. Metadata stays local in a SQLite manifest so the tool can track files and fragment locations. This is a scope-locked MVP intended for personal use.
+`keplr` is a CLI tool that backs up a file by compressing it, encrypting it, splitting the encrypted blob into shards, and storing those shards across multiple cloud providers. The design goal is simple resilience: no single provider holds the full backup, but any 4 of the 6 shards can reconstruct it. Metadata stays local in a SQLite manifest so the tool can track files and fragment locations. This is a scope-locked MVP.
 
 ## Status
 
-Pre-alpha v1 spec - personal use only, breaking changes expected.
+Pre-alpha — breaking changes expected.
 
 ## Installation
 

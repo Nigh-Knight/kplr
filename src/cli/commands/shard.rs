@@ -720,8 +720,8 @@ mod tests {
 
     #[test]
     fn wildcard_match_supports_star() {
-        assert!(wildcard_match("*.mp4", "holiday.mp4"));
-        assert!(!wildcard_match("*.mp4", "holiday.mov"));
+        assert!(wildcard_match("*.mp4", "video.mp4"));
+        assert!(!wildcard_match("*.mp4", "video.mov"));
     }
 
     #[test]
@@ -754,16 +754,16 @@ mod tests {
     #[test]
     fn expand_input_paths_recurses_directories_with_relative_names() {
         let dir = tempdir().unwrap();
-        let nested_dir = dir.path().join("photos/2026");
+        let nested_dir = dir.path().join("data/2026");
         std::fs::create_dir_all(&nested_dir).unwrap();
-        std::fs::write(dir.path().join("photos/root.txt"), "root").unwrap();
-        std::fs::write(nested_dir.join("trip.txt"), "trip").unwrap();
+        std::fs::write(dir.path().join("data/root.txt"), "root").unwrap();
+        std::fs::write(nested_dir.join("report.txt"), "report").unwrap();
 
-        let expanded = expand_input_paths(vec![dir.path().join("photos")]).unwrap();
+        let expanded = expand_input_paths(vec![dir.path().join("data")]).unwrap();
 
         assert_eq!(expanded.len(), 2);
-        assert_eq!(expanded[0].display_name, "photos/2026/trip.txt");
-        assert_eq!(expanded[1].display_name, "photos/root.txt");
+        assert_eq!(expanded[0].display_name, "data/2026/report.txt");
+        assert_eq!(expanded[1].display_name, "data/root.txt");
     }
 
     #[test]

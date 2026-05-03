@@ -11,7 +11,7 @@
 **Project:** keplr  
 **Version:** v1 (MVP, weekend build)  
 **Description:** Encrypted distributed backup CLI using Shamir's Secret Sharing  
-**Status:** Pre-alpha, personal use only  
+**Status:** Pre-alpha  
 **License:** MIT  
 
 This is a **scope-locked weekend build**. The goal is shipping a working prototype, not a polished product.

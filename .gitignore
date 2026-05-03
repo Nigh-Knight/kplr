@@ -12,6 +12,9 @@
 /architecture/*
 !/architecture/FEATURE_LIST.md
 
+# Internal planning docs
+/BACKLOG_v0.2.md
+
 # Editor and OS noise
 .DS_Store
 Thumbs.db
