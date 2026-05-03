@@ -127,18 +127,6 @@ impl Config {
             self.default_total_shards = ACTIVE_TOTAL_SHARDS;
         }
 
-        self.providers = self
-            .providers
-            .iter()
-            .map(|provider| {
-                if provider == "yandex_disk" {
-                    "blomp".to_string()
-                } else {
-                    provider.clone()
-                }
-            })
-            .collect();
-
         let active_set = FIXED_PROVIDER_CATALOG
             .iter()
             .copied()
@@ -270,33 +258,4 @@ chunk_size = 67108864
         );
     }
 
-    #[test]
-    fn load_replaces_yandex_and_removes_old_catalog_entries() {
-        let dir = tempdir().unwrap();
-        let path = dir.path().join("config.toml");
-        std::fs::write(
-            &path,
-            r#"
-version = "0.1.0"
-providers = ["google_drive", "dropbox", "onedrive", "mega", "box", "mediafire", "yandex_disk", "koofr"]
-default_threshold = 4
-default_total_shards = 8
-max_file_size = 10737418240
-chunk_size = 1073741824
-"#,
-        )
-        .unwrap();
-
-        let loaded = Config::load(&path).unwrap();
-
-        assert_eq!(loaded.default_total_shards, ACTIVE_TOTAL_SHARDS);
-        assert!(loaded.providers.contains(&"blomp".to_string()));
-        assert_eq!(
-            loaded.providers,
-            FIXED_PROVIDER_CATALOG
-                .iter()
-                .map(|provider| (*provider).to_string())
-                .collect::<Vec<_>>()
-        );
-    }
 }

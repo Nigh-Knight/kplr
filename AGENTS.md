@@ -106,7 +106,7 @@ Error handling: use `KeplrError` enum. That's it. Don't:
 - MEGA
 - Box
 - MediaFire
-- Yandex.Disk
+
 - Koofr
 
 **Provider catalog is fixed to these 8. Every backup uses all 8 providers with the hardcoded 4-of-8 sharding model. No arbitrary plugins or custom providers.**
@@ -445,8 +445,8 @@ NOT into:
 
 ## 15. Critical Reminders
 
-1. **8 supported providers, fixed catalog.** Google Drive, Dropbox, OneDrive, MEGA, Box, MediaFire, Yandex.Disk, and Koofr.
-2. **4-of-8 sharding.** Hardcoded. Every backup uses all 8 providers.
+1. **7 supported providers, fixed catalog.** Google Drive, Dropbox, OneDrive, MEGA, Blomp, Koofr, and Filen.
+2. **5-of-7 sharding.** Hardcoded. Every backup uses all 7 providers.
 3. **5 commands.** init, shard, recover, list, status. No more.
 4. **10GB max logical file, 1GB max per chunk.** Process chunks sequentially in memory. No streaming pipeline.
 5. **No standalone `delete` command.** `shard --delete-after-upload` is allowed, including when directory inputs are expanded recursively into files, but a separate `delete` command is still out of scope unless explicitly added to the spec.

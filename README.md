@@ -51,7 +51,7 @@ keplr recover <file-id>
 - The encryption key is derived from your passphrase with Argon2id.
 - Each encrypted chunk is split with Shamir's Secret Sharing using a 4-of-6 layout.
 - Every backup is distributed across all 6 supported providers.
-- The supported provider catalog is Google Drive, Dropbox, OneDrive, MEGA, Yandex.Disk, and Koofr.
+- The supported provider catalog is Google Drive, Dropbox, OneDrive, MEGA, Blomp, Koofr, and Filen.
 - A local SQLite manifest tracks file, chunk, and fragment metadata.
 
 ## Limitations
