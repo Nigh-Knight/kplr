@@ -132,21 +132,20 @@ impl MegaProvider {
 
     async fn ensure_remote_dir(&self) -> Result<()> {
         let output = self
-            .run_logged_in_command("mega-mkdir", [REMOTE_DIR])
+            .run_logged_in_command("mega-mkdir", ["-p", REMOTE_DIR])
             .await?;
 
         if output.status.success() {
             return Ok(());
         }
 
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        if stderr.contains("already exists") || stderr.contains("EEXIST") {
+        let message = Self::command_failure_message(&output);
+        if message.contains("already exists") || message.contains("EEXIST") {
             return Ok(());
         }
 
         Err(Self::provider_error(format!(
-            "failed to create remote directory: {}",
-            stderr.trim()
+            "failed to create remote directory: {message}"
         )))
     }
 

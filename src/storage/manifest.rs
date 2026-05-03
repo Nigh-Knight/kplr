@@ -472,6 +472,60 @@ impl Manifest {
         }
     }
 
+    pub fn find_active_file_by_name_and_size(
+        &self,
+        name: &str,
+        size: u64,
+    ) -> Result<Option<FileEntry>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "
+                SELECT id, original_name, file_size, file_hash, threshold, total_shards,
+                       kdf_salt, created_at, status
+                FROM files
+                WHERE status = 'active' AND original_name = ?1 AND file_size = ?2
+                ORDER BY created_at DESC
+                LIMIT 1
+                ",
+            )
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+
+        match stmt.query_row(params![name, size as i64], |row| {
+            let created_at: String = row.get(7)?;
+            let status: String = row.get(8)?;
+            Ok(FileEntry {
+                id: row.get(0)?,
+                original_name: row.get(1)?,
+                file_size: row.get(2)?,
+                file_hash: row.get(3)?,
+                threshold: row.get(4)?,
+                total_shards: row.get(5)?,
+                kdf_salt: row.get(6)?,
+                created_at: chrono::DateTime::parse_from_rfc3339(&created_at)
+                    .map_err(|err| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            7,
+                            rusqlite::types::Type::Text,
+                            Box::new(err),
+                        )
+                    })?
+                    .with_timezone(&chrono::Utc),
+                status: FileStatus::from_str(&status).map_err(|err| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        8,
+                        rusqlite::types::Type::Text,
+                        Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, err)),
+                    )
+                })?,
+            })
+        }) {
+            Ok(file) => Ok(Some(file)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(err) => Err(KeplrError::Storage(err.to_string())),
+        }
+    }
+
     pub fn get_uploading_files(&self) -> Result<Vec<FileEntry>> {
         let mut stmt = self
             .conn
@@ -530,6 +584,25 @@ impl Manifest {
     }
 
     pub fn delete_file(&self, file_id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM files WHERE id = ?1", params![file_id])
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+        Ok(())
+    }
+
+    pub fn delete_file_metadata(&self, file_id: &str) -> Result<()> {
+        self.conn
+            .execute(
+                "DELETE FROM chunk_metadata WHERE file_id = ?1",
+                params![file_id],
+            )
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+        self.conn
+            .execute(
+                "DELETE FROM fragments WHERE file_id = ?1",
+                params![file_id],
+            )
+            .map_err(|err| KeplrError::Storage(err.to_string()))?;
         self.conn
             .execute("DELETE FROM files WHERE id = ?1", params![file_id])
             .map_err(|err| KeplrError::Storage(err.to_string()))?;

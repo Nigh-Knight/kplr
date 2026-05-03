@@ -9,6 +9,7 @@ use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 use reqwest::{Client, Method, Response};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha1::Sha1;
 use sha2::{Digest, Sha512};
 use tokio::sync::mpsc::UnboundedSender;
 use uuid::Uuid;
@@ -662,7 +663,8 @@ fn key_string_to_bytes(key: &str) -> Result<[u8; 32]> {
 }
 
 fn hash_file_name(name: &str) -> String {
-    sha512_hex(name.as_bytes())
+    let sha512 = Sha512::digest(name.to_lowercase().as_bytes());
+    hex::encode(Sha1::digest(sha512))
 }
 
 fn sha512_hex(data: &[u8]) -> String {
@@ -792,9 +794,10 @@ mod tests {
     }
 
     #[test]
-    fn file_name_hash_is_sha512_hex() {
-        assert_eq!(hash_file_name("keplr").len(), 128);
+    fn file_name_hash_is_sha1_of_sha512() {
+        assert_eq!(hash_file_name("keplr").len(), 40);
         assert_eq!(hash_file_name("keplr"), hash_file_name("keplr"));
+        assert_eq!(hash_file_name("Keplr"), hash_file_name("keplr"));
     }
 
     #[test]

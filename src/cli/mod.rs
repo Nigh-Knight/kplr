@@ -37,9 +37,19 @@ pub enum Command {
         output: Option<PathBuf>,
     },
     /// List backed-up files
-    List,
+    List {
+        /// Directory prefix to expand (shows individual files); use '.' for ungrouped/bare files
+        prefix: Option<String>,
+    },
     /// Check provider health and capacity
     Status,
+    /// Delete one or more backed-up files from all providers and the manifest
+    Delete {
+        /// File IDs from `keplr list` (prefixes are sufficient)
+        file_ids: Vec<String>,
+    },
+    /// Delete fragments from incomplete uploads and remove them from the manifest
+    CleanupPartials,
 }
 
 impl Cli {
@@ -53,8 +63,10 @@ impl Cli {
             Some(Command::Recover { file_id, output }) => {
                 commands::recover::run(file_id, output).await
             }
-            Some(Command::List) => commands::list::run().await,
+            Some(Command::List { prefix }) => commands::list::run(prefix).await,
             Some(Command::Status) => commands::status::run().await,
+            Some(Command::Delete { file_ids }) => commands::delete::run(file_ids).await,
+            Some(Command::CleanupPartials) => commands::cleanup_partials::run().await,
             None => Ok(()),
         }
     }

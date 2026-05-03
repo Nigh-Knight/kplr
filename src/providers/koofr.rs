@@ -41,6 +41,11 @@ pub struct KoofrProvider {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+struct KoofrMountsResponse {
+    mounts: Vec<KoofrMount>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 struct KoofrMount {
     id: String,
     #[serde(default, rename = "spaceTotal")]
@@ -212,8 +217,8 @@ impl KoofrProvider {
     }
 
     async fn primary_mount(&self) -> Result<KoofrMount> {
-        let mounts = self.api_get::<Vec<KoofrMount>>("/mounts").await?;
-        mounts
+        let response = self.api_get::<KoofrMountsResponse>("/mounts").await?;
+        response.mounts
             .into_iter()
             .find(|mount| mount.is_primary)
             .ok_or_else(|| Self::provider_error("primary Koofr mount not found".to_string()))
@@ -332,7 +337,8 @@ impl CloudProvider for KoofrProvider {
     ) -> Result<String> {
         self.ensure_dir().await?;
 
-        let remote_path = format!("{DAV_ROOT}/{APP_DIR}/{file_name}");
+        let encoded_name = encode_path_segment(file_name);
+        let remote_path = format!("{DAV_ROOT}/{APP_DIR}/{encoded_name}");
         let response = self
             .http_client
             .put(&remote_path)
@@ -341,6 +347,21 @@ impl CloudProvider for KoofrProvider {
             .send()
             .await
             .map_err(|err| Self::provider_error(err.to_string()))?;
+
+        let response = if response.status() == StatusCode::NOT_FOUND {
+            // Directory may not have been created yet (racy MKCOL or stale state); recreate and retry
+            self.ensure_dir().await?;
+            self.http_client
+                .put(&remote_path)
+                .header(AUTHORIZATION, self.auth_header())
+                .body(data.to_vec())
+                .send()
+                .await
+                .map_err(|err| Self::provider_error(err.to_string()))?
+        } else {
+            response
+        };
+
         if !response.status().is_success() {
             return Err(Self::response_error("upload", response).await);
         }
@@ -349,7 +370,7 @@ impl CloudProvider for KoofrProvider {
             let _ = progress.send(data.len() as u64);
         }
 
-        Ok(format!("/{APP_DIR}/{file_name}"))
+        Ok(format!("/{APP_DIR}/{encoded_name}"))
     }
 
     async fn download(&self, file_id: &str) -> Result<Vec<u8>> {

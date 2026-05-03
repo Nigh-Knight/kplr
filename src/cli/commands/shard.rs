@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+
 use anyhow::{anyhow, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use indicatif::{ProgressBar, ProgressStyle};
@@ -68,6 +69,8 @@ pub async fn run(inputs: Vec<PathBuf>, delete_after_upload: bool) -> Result<()> 
 
     let chunk_size = usize::try_from(config.chunk_size)
         .map_err(|_| KeplrError::Config("chunk size exceeds platform limits".to_string()))?;
+    let manifest_db_path = manifest_path_async().await?;
+    let passphrase = prompt_masked_passphrase("Passphrase")?;
     let mut provider_capacities = load_provider_capacities(&config.providers).await?;
     if provider_capacities.len() < threshold as usize {
         return Err(KeplrError::Config(format!(
@@ -77,8 +80,6 @@ pub async fn run(inputs: Vec<PathBuf>, delete_after_upload: bool) -> Result<()> 
         ))
         .into());
     }
-    let manifest_db_path = manifest_path_async().await?;
-    let passphrase = prompt_masked_passphrase("Passphrase")?;
     let progress = ProgressBar::new(files.len() as u64);
     progress.set_style(
         ProgressStyle::with_template("{spinner:.green} [{pos}/{len}] {msg}")
@@ -192,6 +193,12 @@ async fn process_file(
         .ok_or_else(|| KeplrError::Config("invalid file name".to_string()))?
         .to_string();
 
+    if let Some(existing) = Manifest::open(manifest_db_path)?
+        .find_active_file_by_name_and_size(&input_file.display_name, file_size)?
+    {
+        return Ok(ProcessOutcome::Skipped(existing.id));
+    }
+
     progress.set_message(format!("Hashing {file_name}"));
     let file_hash = hash_file(file_path).await?;
 
@@ -260,10 +267,11 @@ async fn process_file(
             encrypted_len: encrypted.len() as u64,
         };
 
-        let uploaded_fragments = upload_chunk(
+        let (uploaded_fragments, rate_limited) = upload_chunk(
             &file_name,
             &file_entry.id,
             chunk_index as u32,
+            threshold,
             &selected_providers,
             encoded.shards,
             metadata,
@@ -272,6 +280,12 @@ async fn process_file(
             chunk_count,
         )
         .await?;
+
+        for name in rate_limited {
+            if let Some(cap) = provider_capacities.iter_mut().find(|c| c.name == name) {
+                cap.remaining_bytes = 0;
+            }
+        }
 
         record_uploaded_capacity(provider_capacities, &uploaded_fragments);
     }
@@ -296,13 +310,14 @@ async fn upload_chunk(
     file_name: &str,
     file_id: &str,
     chunk_index: u32,
+    threshold: u8,
     selected_providers: &[String],
     fragment_bytes: Vec<Vec<u8>>,
     metadata: ChunkMetadata,
     manifest_db_path: &Path,
     progress: &ProgressBar,
     chunk_count: u64,
-) -> Result<Vec<Fragment>> {
+) -> Result<(Vec<Fragment>, Vec<String>)> {
     progress.set_message(format!(
         "Uploading {} chunk {}/{}",
         file_name,
@@ -318,7 +333,7 @@ async fn upload_chunk(
         .zip(0..selected_providers.len())
     {
         let remote_name = format!(
-            "{file_name}.chunk{:04}.part{:02}",
+            "{file_id}.chunk{:04}.part{:02}",
             chunk_index, fragment_index
         );
         let upload_file_id = file_id.to_string();
@@ -328,52 +343,76 @@ async fn upload_chunk(
             let progress_task =
                 tokio::spawn(async move { while progress_rx.recv().await.is_some() {} });
 
-            let provider = load_provider(&provider_name).await?;
-            let provider_file_id = provider
-                .upload(&remote_name, &bytes, Some(progress_tx))
-                .await?;
+            let result = async {
+                let provider = load_provider(&provider_name).await?;
+                let provider_file_id = provider
+                    .upload(&remote_name, &bytes, Some(progress_tx))
+                    .await?;
+                Ok::<_, KeplrError>(Fragment {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    file_id: upload_file_id,
+                    chunk_index,
+                    fragment_index: fragment_index as u8,
+                    provider: provider_name,
+                    provider_file_id,
+                    fragment_size: bytes.len() as u64,
+                    fragment_hash: hashing::hash(&bytes),
+                })
+            }
+            .await;
 
-            progress_task
-                .await
-                .map_err(|err| KeplrError::Other(anyhow::Error::new(err)))?;
-
-            Ok::<_, KeplrError>(Fragment {
-                id: uuid::Uuid::new_v4().to_string(),
-                file_id: upload_file_id,
-                chunk_index,
-                fragment_index: fragment_index as u8,
-                provider: provider_name,
-                provider_file_id,
-                fragment_size: bytes.len() as u64,
-                fragment_hash: hashing::hash(&bytes),
-            })
+            let _ = progress_task.await;
+            result
         });
     }
 
     let mut uploaded_fragments = Vec::new();
-    let mut upload_errors = Vec::new();
+    let mut rate_limited: Vec<String> = Vec::new();
+    let mut hard_errors = Vec::new();
     while let Some(result) = upload_set.join_next().await {
         match result {
-            Ok(Ok(fragment)) => {
-                uploaded_fragments.push(fragment);
+            Ok(Ok(fragment)) => uploaded_fragments.push(fragment),
+            Ok(Err(err)) if err.is_rate_limited() => {
+                if let KeplrError::Provider { provider, .. } = &err {
+                    rate_limited.push(provider.clone());
+                }
             }
-            Ok(Err(err)) => {
-                upload_errors.push(err);
-            }
-            Err(err) => {
-                upload_errors.push(KeplrError::Other(anyhow::Error::new(err)));
-            }
+            Ok(Err(err)) => hard_errors.push(err),
+            Err(err) => hard_errors.push(KeplrError::Other(anyhow::Error::new(err))),
         }
     }
 
-    if let Some(err) = upload_errors.into_iter().next() {
+    if let Some(err) = hard_errors.into_iter().next() {
         cleanup_uploaded_fragments(&uploaded_fragments).await;
         return Err(err.into());
     }
 
+    if uploaded_fragments.len() < threshold as usize {
+        cleanup_uploaded_fragments(&uploaded_fragments).await;
+        let skipped = rate_limited.join(", ");
+        return Err(KeplrError::Provider {
+            provider: skipped.clone(),
+            message: format!(
+                "rate limited on [{skipped}]; only {}/{threshold} fragments uploaded",
+                uploaded_fragments.len()
+            ),
+        }
+        .into());
+    }
+
+    if !rate_limited.is_empty() {
+        progress.println(format!(
+            "Warning: skipped rate-limited provider(s) [{}] for chunk {}/{}; {} fragments sufficient",
+            rate_limited.join(", "),
+            chunk_index + 1,
+            chunk_count,
+            uploaded_fragments.len(),
+        ));
+    }
+
     uploaded_fragments.sort_by_key(|fragment| fragment.fragment_index);
     Manifest::open(manifest_db_path)?.add_chunk_with_fragments(&metadata, &uploaded_fragments)?;
-    Ok(uploaded_fragments)
+    Ok((uploaded_fragments, rate_limited))
 }
 
 async fn load_provider_capacities(provider_names: &[String]) -> Result<Vec<ProviderCapacity>> {
@@ -534,12 +573,8 @@ fn push_input_path(
     let metadata = std::fs::metadata(&canonical).map_err(KeplrError::File)?;
 
     if metadata.is_dir() {
-        collect_directory_files(
-            expanded,
-            seen,
-            &canonical,
-            relative_root.unwrap_or(&canonical),
-        )?;
+        let root = relative_root.unwrap_or_else(|| canonical.parent().unwrap_or(&canonical));
+        collect_directory_files(expanded, seen, &canonical, root)?;
         return Ok(());
     }
 
@@ -727,8 +762,8 @@ mod tests {
         let expanded = expand_input_paths(vec![dir.path().join("photos")]).unwrap();
 
         assert_eq!(expanded.len(), 2);
-        assert_eq!(expanded[0].display_name, "2026/trip.txt");
-        assert_eq!(expanded[1].display_name, "root.txt");
+        assert_eq!(expanded[0].display_name, "photos/2026/trip.txt");
+        assert_eq!(expanded[1].display_name, "photos/root.txt");
     }
 
     #[test]

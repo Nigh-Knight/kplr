@@ -77,6 +77,7 @@ pub async fn run() -> Result<()> {
 
     let mut has_down_provider = false;
     let mut usable_providers = 0usize;
+    let mut total_used_bytes = 0u64;
     let mut total_available_bytes = 0u64;
     for row in &rows {
         if !row.online {
@@ -100,11 +101,24 @@ pub async fn run() -> Result<()> {
             usable_providers += 1;
         }
 
+        if let Some(bytes) = row.used_bytes {
+            if row.online {
+                total_used_bytes = total_used_bytes.saturating_add(bytes);
+            }
+        }
+
         if let Some(bytes) = row.available_bytes() {
             total_available_bytes = total_available_bytes.saturating_add(bytes);
         }
 
         layout.print_row(row, &used, &capacity, &available);
+    }
+
+    if total_used_bytes > 0 {
+        println!(
+            "Reported used:      {} across provider(s) with quota data",
+            human_size(total_used_bytes)
+        );
     }
 
     if total_available_bytes > 0 {

@@ -33,4 +33,23 @@ pub enum KeplrError {
     Other(#[from] anyhow::Error),
 }
 
+impl KeplrError {
+    pub fn is_rate_limited(&self) -> bool {
+        match self {
+            KeplrError::Provider { message, .. } => {
+                let lower = message.to_lowercase();
+                // Filen: JSON body {"status":false,"message":"Rate limited."}
+                // Koofr/Blomp: HTTP 429 "Too Many Requests"
+                // MEGA: MEGAcmd surfaces -4 API_ERATELIMIT as "ERATELIMIT" in stderr
+                lower.contains("rate limit")
+                    || lower.contains("too many requests")
+                    || lower.contains("eratelimit")
+                    || lower.contains("service unavailable")
+                    || lower.contains("503")
+            }
+            _ => false,
+        }
+    }
+}
+
 pub type Result<T> = std::result::Result<T, KeplrError>;
