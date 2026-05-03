@@ -10,6 +10,7 @@ use crate::storage::manifest::Manifest;
 
 pub async fn run() -> Result<()> {
     let config = Config::load_async(&config_file_path_async().await?).await?;
+    let write_threshold = config.default_threshold as usize;
     let multi_progress = MultiProgress::new();
     let spinner_style =
         ProgressStyle::with_template("{spinner:.green} {msg}").map_err(anyhow::Error::from)?;
@@ -75,7 +76,7 @@ pub async fn run() -> Result<()> {
     layout.print_header();
 
     let mut has_down_provider = false;
-    let mut high_capacity = Vec::new();
+    let mut providers_with_space = 0usize;
     for row in &rows {
         if !row.online {
             has_down_provider = true;
@@ -90,21 +91,18 @@ pub async fn run() -> Result<()> {
             .map(human_size)
             .unwrap_or_else(|| "-".to_string());
 
-        if let (Some(used_bytes), Some(total_bytes)) = (row.used_bytes, row.total_bytes) {
-            if total_bytes > 0 && (used_bytes as f64 / total_bytes as f64) > 0.8 {
-                high_capacity.push(row.provider.clone());
-            }
+        if row.has_free_space() {
+            providers_with_space += 1;
         }
 
         layout.print_row(row, &used, &capacity);
     }
 
-    if !high_capacity.is_empty() {
+    if providers_with_space < write_threshold {
         println!(
             "{}",
             format!(
-                "Warning: provider capacity above 80%: {}",
-                high_capacity.join(", ")
+                "Warning: only {providers_with_space} provider(s) report free space; sharding requires {write_threshold}."
             )
             .yellow()
         );
@@ -128,6 +126,15 @@ struct StatusRow {
     total_bytes: Option<u64>,
     fragment_count: u64,
     note: Option<String>,
+}
+
+impl StatusRow {
+    fn has_free_space(&self) -> bool {
+        matches!(
+            (self.online, self.used_bytes, self.total_bytes),
+            (true, Some(used), Some(total)) if total > used
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -333,5 +340,19 @@ mod tests {
     #[test]
     fn truncate_text_keeps_width_bound() {
         assert_eq!(truncate_text("abcdefghijklmnopqrstuvwxyz", 8), "abcde...");
+    }
+
+    #[test]
+    fn row_has_free_space_only_when_online_with_remaining_capacity() {
+        let mut row = rows().remove(0);
+        assert!(row.has_free_space());
+
+        row.used_bytes = Some(2);
+        row.total_bytes = Some(2);
+        assert!(!row.has_free_space());
+
+        row.used_bytes = None;
+        row.total_bytes = None;
+        assert!(!row.has_free_space());
     }
 }

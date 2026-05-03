@@ -708,16 +708,31 @@ impl MegaProvider {
     }
 
     fn parse_quota(output: &str) -> Quota {
-        let numbers = output
-            .split(|ch: char| !ch.is_ascii_digit())
-            .filter(|part| !part.is_empty())
-            .filter_map(|part| part.parse::<u64>().ok())
-            .collect::<Vec<_>>();
+        let mut labeled_used = None;
+        let mut labeled_total = None;
 
-        match numbers.as_slice() {
+        for line in output.lines() {
+            let lower = line.to_ascii_lowercase();
+            if lower.contains("used") {
+                labeled_used = labeled_used.or_else(|| Self::parse_first_size(line));
+            }
+            if lower.contains("total") || lower.contains("storage") || lower.contains("limit") {
+                labeled_total = labeled_total.or_else(|| Self::parse_largest_size(line));
+            }
+        }
+
+        if let (Some(used), Some(total)) = (labeled_used, labeled_total) {
+            return Quota {
+                used_bytes: used,
+                total_bytes: total.max(used),
+            };
+        }
+
+        let sizes = Self::parse_sizes(output);
+        match sizes.as_slice() {
             [used, total, ..] => Quota {
                 used_bytes: *used,
-                total_bytes: *total,
+                total_bytes: (*total).max(*used),
             },
             [total] => Quota {
                 used_bytes: 0,
@@ -728,6 +743,48 @@ impl MegaProvider {
                 total_bytes: 0,
             },
         }
+    }
+
+    fn parse_first_size(value: &str) -> Option<u64> {
+        Self::parse_sizes(value).into_iter().next()
+    }
+
+    fn parse_largest_size(value: &str) -> Option<u64> {
+        Self::parse_sizes(value).into_iter().max()
+    }
+
+    fn parse_sizes(value: &str) -> Vec<u64> {
+        let mut sizes = Vec::new();
+        let mut parts = value.split_whitespace().peekable();
+        while let Some(part) = parts.next() {
+            let numeric = part
+                .trim_matches(|ch: char| {
+                    !(ch.is_ascii_digit() || ch == '.' || ch == ',' || ch == '-')
+                })
+                .replace(',', "");
+            let Ok(number) = numeric.parse::<f64>() else {
+                continue;
+            };
+
+            let unit = parts
+                .peek()
+                .map(|part| part.trim_matches(|ch: char| !ch.is_ascii_alphabetic()))
+                .unwrap_or_default();
+            sizes.push(Self::size_to_bytes(number, unit));
+        }
+        sizes
+    }
+
+    fn size_to_bytes(number: f64, unit: &str) -> u64 {
+        let multiplier = match unit.to_ascii_lowercase().as_str() {
+            "kb" | "kib" => 1024_f64,
+            "mb" | "mib" => 1024_f64.powi(2),
+            "gb" | "gib" => 1024_f64.powi(3),
+            "tb" | "tib" => 1024_f64.powi(4),
+            "pb" | "pib" => 1024_f64.powi(5),
+            _ => 1_f64,
+        };
+        (number * multiplier) as u64
     }
 
     fn provider_error(message: String) -> KeplrError {
@@ -816,14 +873,31 @@ impl CloudProvider for MegaProvider {
 
     async fn quota(&self) -> Result<Quota> {
         let output = self.run_logged_in_command("mega-df", ["--bytes"]).await?;
-        if !output.status.success() {
+        let output = if output.status.success() {
+            output
+        } else {
+            let fallback = self
+                .run_logged_in_command("mega-df", std::iter::empty::<&str>())
+                .await?;
+            if fallback.status.success() {
+                fallback
+            } else {
+                return Err(Self::provider_error(format!(
+                    "quota failed: {}",
+                    Self::command_failure_message(&fallback)
+                )));
+            }
+        };
+
+        let quota = Self::parse_quota(&String::from_utf8_lossy(&output.stdout));
+        if quota.total_bytes == 0 {
             return Err(Self::provider_error(format!(
-                "quota failed: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
+                "quota output did not include capacity: {}",
+                Self::command_failure_message(&output)
             )));
         }
 
-        Ok(Self::parse_quota(&String::from_utf8_lossy(&output.stdout)))
+        Ok(quota)
     }
 
     async fn ping(&self) -> Result<bool> {
@@ -919,6 +993,24 @@ mod tests {
         let parsed = MegaProvider::parse_progress_line("::keplr-progress::3/4 Building MEGAcmd");
 
         assert_eq!(parsed, Some((3, 4, "Building MEGAcmd".to_string())));
+    }
+
+    #[test]
+    fn parse_quota_handles_byte_output() {
+        let quota = MegaProvider::parse_quota(
+            "STORAGE\nUsed: 123456\nTotal: 16106127360\nAvailable: 16106003904\n",
+        );
+
+        assert_eq!(quota.used_bytes, 123456);
+        assert_eq!(quota.total_bytes, 16106127360);
+    }
+
+    #[test]
+    fn parse_quota_handles_human_output() {
+        let quota = MegaProvider::parse_quota("Storage: 1.5 GB used of 20 GB total");
+
+        assert_eq!(quota.used_bytes, 1_610_612_736);
+        assert_eq!(quota.total_bytes, 21_474_836_480);
     }
 
     #[test]

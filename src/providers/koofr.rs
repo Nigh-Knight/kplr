@@ -141,13 +141,39 @@ impl KoofrProvider {
     }
 
     fn parse_xml_number(xml: &str, tag: &str) -> u64 {
-        let open = format!("<{tag}>");
-        let close = format!("</{tag}>");
-        xml.split(&open)
-            .nth(1)
-            .and_then(|rest| rest.split(&close).next())
-            .and_then(|value| value.trim().parse::<u64>().ok())
-            .unwrap_or(0)
+        let local_tag = tag.rsplit(':').next().unwrap_or(tag);
+        let mut remainder = xml;
+
+        while let Some(start) = remainder.find('<') {
+            remainder = &remainder[start + 1..];
+            if remainder.starts_with('/') {
+                continue;
+            }
+
+            let Some(end) = remainder.find('>') else {
+                break;
+            };
+            let element = &remainder[..end];
+            let element_name = element
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .trim_end_matches('/');
+            let element_local_name = element_name.rsplit(':').next().unwrap_or(element_name);
+            remainder = &remainder[end + 1..];
+
+            if element_local_name != local_tag {
+                continue;
+            }
+
+            return remainder
+                .split('<')
+                .next()
+                .and_then(|value| value.trim().parse::<u64>().ok())
+                .unwrap_or(0);
+        }
+
+        0
     }
 
     async fn response_error(operation: &str, response: Response) -> KeplrError {
@@ -241,10 +267,8 @@ impl CloudProvider for KoofrProvider {
 
     async fn quota(&self) -> Result<Quota> {
         let xml = self.propfind_quota().await?;
-        let available = Self::parse_xml_number(&xml, "d:quota-available-bytes")
-            .max(Self::parse_xml_number(&xml, "quota-available-bytes"));
-        let used = Self::parse_xml_number(&xml, "d:quota-used-bytes")
-            .max(Self::parse_xml_number(&xml, "quota-used-bytes"));
+        let available = Self::parse_xml_number(&xml, "quota-available-bytes");
+        let used = Self::parse_xml_number(&xml, "quota-used-bytes");
 
         Ok(Quota {
             used_bytes: used,
@@ -254,5 +278,35 @@ impl CloudProvider for KoofrProvider {
 
     async fn ping(&self) -> Result<bool> {
         self.propfind_quota().await.map(|_| true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::KoofrProvider;
+
+    #[test]
+    fn parse_xml_number_handles_namespaces_and_attributes() {
+        let xml = r#"
+            <d:multistatus xmlns:d="DAV:">
+              <d:response>
+                <d:propstat>
+                  <d:prop>
+                    <x:quota-used-bytes xmlns:x="DAV:">123</x:quota-used-bytes>
+                    <d:quota-available-bytes data-kind="bytes">456</d:quota-available-bytes>
+                  </d:prop>
+                </d:propstat>
+              </d:response>
+            </d:multistatus>
+        "#;
+
+        assert_eq!(
+            KoofrProvider::parse_xml_number(xml, "quota-used-bytes"),
+            123
+        );
+        assert_eq!(
+            KoofrProvider::parse_xml_number(xml, "quota-available-bytes"),
+            456
+        );
     }
 }
