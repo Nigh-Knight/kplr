@@ -1,5 +1,6 @@
 use anyhow::Result;
 use colored::Colorize;
+use console::Term;
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use tokio::task::JoinSet;
 
@@ -69,20 +70,15 @@ pub async fn run() -> Result<()> {
     }
     rows.sort_by(|left, right| left.provider.cmp(&right.provider));
 
-    println!(
-        "{:<14} {:<6} {:>10} {:>10} {:>10} Notes",
-        "Provider", "Status", "Used", "Capacity", "Fragments"
-    );
-    println!("{}", "-".repeat(96));
+    let (_, terminal_width) = Term::stdout().size();
+    let layout = StatusLayout::new(terminal_width as usize, &rows);
+    layout.print_header();
 
     let mut has_down_provider = false;
     let mut high_capacity = Vec::new();
     for row in &rows {
-        let status = if row.online {
-            format!("{:<6}", "OK").green().to_string()
-        } else {
+        if !row.online {
             has_down_provider = true;
-            format!("{:<6}", "Down").red().to_string()
         };
 
         let used = row
@@ -100,15 +96,7 @@ pub async fn run() -> Result<()> {
             }
         }
 
-        println!(
-            "{:<14} {} {:>10} {:>10} {:>10} {}",
-            row.provider,
-            status,
-            used,
-            capacity,
-            row.fragment_count,
-            row.note.as_deref().unwrap_or("-")
-        );
+        layout.print_row(row, &used, &capacity);
     }
 
     if !high_capacity.is_empty() {
@@ -142,6 +130,153 @@ struct StatusRow {
     note: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StatusLayoutKind {
+    Wide,
+    Medium,
+    Stacked,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct StatusLayout {
+    width: usize,
+    provider_width: usize,
+    note_width: usize,
+    kind: StatusLayoutKind,
+}
+
+impl StatusLayout {
+    fn new(terminal_width: usize, rows: &[StatusRow]) -> Self {
+        let width = terminal_width.max(48);
+        let provider_width = rows
+            .iter()
+            .map(|row| row.provider.chars().count())
+            .max()
+            .unwrap_or("Provider".len())
+            .clamp(8, 16);
+
+        if width >= 88 {
+            let fixed_width = provider_width + 6 + 10 + 10 + 9 + 5;
+            return Self {
+                width,
+                provider_width,
+                note_width: width.saturating_sub(fixed_width).max(8),
+                kind: StatusLayoutKind::Wide,
+            };
+        }
+
+        if width >= 68 {
+            let fixed_width = provider_width + 6 + 21 + 7 + 4;
+            return Self {
+                width,
+                provider_width,
+                note_width: width.saturating_sub(fixed_width).max(8),
+                kind: StatusLayoutKind::Medium,
+            };
+        }
+
+        Self {
+            width,
+            provider_width,
+            note_width: width.saturating_sub(8).max(8),
+            kind: StatusLayoutKind::Stacked,
+        }
+    }
+
+    fn print_header(&self) {
+        match self.kind {
+            StatusLayoutKind::Wide => {
+                println!(
+                    "{:<provider_width$} {:<6} {:>10} {:>10} {:>9} Notes",
+                    "Provider",
+                    "Status",
+                    "Used",
+                    "Capacity",
+                    "Fragments",
+                    provider_width = self.provider_width
+                );
+            }
+            StatusLayoutKind::Medium => {
+                println!(
+                    "{:<provider_width$} {:<6} {:>21} {:>7} Notes",
+                    "Provider",
+                    "Status",
+                    "Storage",
+                    "Frags",
+                    provider_width = self.provider_width
+                );
+            }
+            StatusLayoutKind::Stacked => {
+                println!("Provider status");
+            }
+        }
+        println!("{}", "-".repeat(self.width));
+    }
+
+    fn print_row(&self, row: &StatusRow, used: &str, capacity: &str) {
+        let status_text = if row.online { "OK" } else { "Down" };
+        let status_cell = format!("{status_text:<6}");
+        let status = if row.online {
+            status_cell.green().to_string()
+        } else {
+            status_cell.red().to_string()
+        };
+        let provider = truncate_text(&row.provider, self.provider_width);
+        let note = truncate_text(row.note.as_deref().unwrap_or("-"), self.note_width);
+
+        match self.kind {
+            StatusLayoutKind::Wide => {
+                println!(
+                    "{:<provider_width$} {} {:>10} {:>10} {:>9} {}",
+                    provider,
+                    status,
+                    used,
+                    capacity,
+                    row.fragment_count,
+                    note,
+                    provider_width = self.provider_width
+                );
+            }
+            StatusLayoutKind::Medium => {
+                let storage = truncate_text(&format!("{used}/{capacity}"), 21);
+                println!(
+                    "{:<provider_width$} {} {:>21} {:>7} {}",
+                    provider,
+                    status,
+                    storage,
+                    row.fragment_count,
+                    note,
+                    provider_width = self.provider_width
+                );
+            }
+            StatusLayoutKind::Stacked => {
+                let summary_width = self.width.saturating_sub(18).max(12);
+                let storage = truncate_text(&format!("{used}/{capacity}"), summary_width);
+                println!("{} {}", provider.bold(), status);
+                println!("  storage: {storage}");
+                println!("  fragments: {}", row.fragment_count);
+                if note != "-" {
+                    println!("  note: {note}");
+                }
+            }
+        }
+    }
+}
+
+fn truncate_text(value: &str, max_width: usize) -> String {
+    let char_count = value.chars().count();
+    if char_count <= max_width {
+        return value.to_string();
+    }
+
+    if max_width <= 3 {
+        return ".".repeat(max_width);
+    }
+
+    let prefix = value.chars().take(max_width - 3).collect::<String>();
+    format!("{prefix}...")
+}
+
 fn human_size(size: u64) -> String {
     const UNITS: [&str; 6] = ["B", "KB", "MB", "GB", "TB", "PB"];
 
@@ -156,5 +291,47 @@ fn human_size(size: u64) -> String {
         format!("{size} {}", UNITS[unit_index])
     } else {
         format!("{value:.1} {}", UNITS[unit_index])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{truncate_text, StatusLayout, StatusLayoutKind, StatusRow};
+
+    fn rows() -> Vec<StatusRow> {
+        vec![StatusRow {
+            provider: "google_drive".to_string(),
+            online: true,
+            used_bytes: Some(1),
+            total_bytes: Some(2),
+            fragment_count: 3,
+            note: Some("a long provider diagnostic message".to_string()),
+        }]
+    }
+
+    #[test]
+    fn layout_uses_wide_table_for_large_terminals() {
+        assert_eq!(StatusLayout::new(120, &rows()).kind, StatusLayoutKind::Wide);
+    }
+
+    #[test]
+    fn layout_uses_medium_table_for_mid_size_terminals() {
+        assert_eq!(
+            StatusLayout::new(72, &rows()).kind,
+            StatusLayoutKind::Medium
+        );
+    }
+
+    #[test]
+    fn layout_uses_stacked_output_for_narrow_terminals() {
+        assert_eq!(
+            StatusLayout::new(50, &rows()).kind,
+            StatusLayoutKind::Stacked
+        );
+    }
+
+    #[test]
+    fn truncate_text_keeps_width_bound() {
+        assert_eq!(truncate_text("abcdefghijklmnopqrstuvwxyz", 8), "abcde...");
     }
 }
