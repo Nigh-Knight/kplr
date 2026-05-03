@@ -1,4 +1,4 @@
-# Codex Prompts for keplr v1
+# Codex Prompts for kplr v1
 
 **How to use this:** Each section is a ready-to-copy prompt for Codex / Claude Code. Use them in order. Each prompt assumes prior modules are complete.
 
@@ -7,15 +7,15 @@
 ## Prompt 0: Project Setup
 
 ```
-Set up a new Rust project called "keplr". The project specs are:
+Set up a new Rust project called "kplr". The project specs are:
 
-- Binary name: keplr
+- Binary name: kplr
 - Edition: 2021
 - License: MIT
 - Description: Encrypted distributed backup using Shamir's Secret Sharing
 
 Create the folder structure:
-keplr/
+kplr/
 ├── Cargo.toml
 ├── .gitignore
 ├── README.md (just the title and one-line description for now)
@@ -71,7 +71,7 @@ Verify `cargo build` succeeds.
 ## Prompt 1: Error Type
 
 ```
-Create src/error.rs with a KeplrError enum using thiserror.
+Create src/error.rs with a KplrError enum using thiserror.
 
 Variants needed:
 - Crypto(String) - "Crypto error: {0}"
@@ -85,7 +85,7 @@ Variants needed:
 - NotFound(String) - "File not found: {0}"
 - Other(#[from] anyhow::Error) - "Other: {0}"
 
-Also export a Result type alias: pub type Result<T> = std::result::Result<T, KeplrError>;
+Also export a Result type alias: pub type Result<T> = std::result::Result<T, KplrError>;
 
 Add to lib.rs: pub mod error;
 ```
@@ -109,7 +109,7 @@ Requirements:
   - Return plaintext or error
 
 Use the aes-gcm crate. Use rand::RngCore for nonce generation.
-Errors should be KeplrError::Crypto(String).
+Errors should be KplrError::Crypto(String).
 
 Include unit tests:
 1. Encrypt + decrypt roundtrip works
@@ -134,7 +134,7 @@ Requirements:
 - Parameters: m_cost=65536 (64 MiB), t_cost=3, p_cost=4, output=32 bytes
 - Function: generate_salt() -> [u8; 16] using rand::RngCore
 
-Errors should be KeplrError::Crypto(String).
+Errors should be KplrError::Crypto(String).
 
 Include unit tests:
 1. Same passphrase + salt → same key
@@ -162,7 +162,7 @@ Requirements:
   - Returns total_shards fragments
   - Each fragment is a serialized Share (use Vec::from(&share))
 - reconstruct(&self, fragments: &[Vec<u8>]) -> Result<Vec<u8>>
-  - Verify count >= threshold (else KeplrError::InsufficientFragments)
+  - Verify count >= threshold (else KplrError::InsufficientFragments)
   - Convert each Vec<u8> to Share via Share::try_from
   - Use sharks.recover() to reconstruct
 
@@ -190,7 +190,7 @@ src/crypto/compression.rs:
   - Use zstd::encode_all with level 3
 - pub fn decompress(data: &[u8]) -> Result<Vec<u8>>
   - Use zstd::decode_all
-- Errors: KeplrError::Crypto
+- Errors: KplrError::Crypto
 
 Tests:
 1. Compress + decompress = original
@@ -279,7 +279,7 @@ Requirements:
 - pub fn list_files(&self) -> Result<Vec<FileEntry>>
   - Returns only status='active' files
 
-Use rusqlite. Errors are KeplrError::Storage.
+Use rusqlite. Errors are KplrError::Storage.
 
 Tests using tempfile crate:
 1. Open creates DB and schema
@@ -316,13 +316,13 @@ impl Config {
 }
 
 pub fn config_dir() -> Result<PathBuf>
-    // Returns ~/.config/keplr/, creates if missing
+    // Returns ~/.config/kplr/, creates if missing
 
 pub fn config_file_path() -> Result<PathBuf>
-    // Returns ~/.config/keplr/config.toml
+    // Returns ~/.config/kplr/config.toml
 
 pub fn manifest_path() -> Result<PathBuf>
-    // Returns ~/.config/keplr/manifest.db
+    // Returns ~/.config/kplr/manifest.db
 
 Use the dirs crate for cross-platform home directory.
 
@@ -373,7 +373,7 @@ Implement src/providers/google_drive.rs.
 Requirements:
 - Use the oauth2 crate for the OAuth2 installed application flow
 - Use reqwest for HTTP calls to Google Drive REST API v3
-- Store refresh token in ~/.config/keplr/secrets/google.json
+- Store refresh token in ~/.config/kplr/secrets/google.json
 - Upload files to appDataFolder (Drive's hidden app-specific folder)
 - API base: https://www.googleapis.com/drive/v3
 - Upload endpoint: https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart
@@ -392,7 +392,7 @@ GoogleDriveProvider struct:
 
 Methods:
 - pub async fn new() -> Result<Self>
-  - Loads credentials from ~/.config/keplr/secrets/google.json
+  - Loads credentials from ~/.config/kplr/secrets/google.json
   - Refreshes access token if needed
 - pub async fn authenticate() -> Result<Self>
   - Runs OAuth flow: opens browser, listens on localhost for callback
@@ -427,7 +427,7 @@ OAuth2 with PKCE:
 
 DropboxProvider:
 - access_token, refresh_token, app_key, app_secret
-- new() loads from ~/.config/keplr/secrets/dropbox.json
+- new() loads from ~/.config/kplr/secrets/dropbox.json
 - authenticate() runs OAuth flow
 
 Implement CloudProvider:
@@ -489,7 +489,7 @@ Implement these additional provider modules:
 
 Requirements for each:
 - Implement the CloudProvider trait
-- Persist credentials in ~/.config/keplr/secrets/
+- Persist credentials in ~/.config/kplr/secrets/
 - Support upload, download, quota, and ping
 - Return provider IDs using these names:
   - "mega"
@@ -530,9 +530,9 @@ Flow:
 9. Print summary:
    - Providers configured
    - Default sharding: 4-of-8 across all providers
-   - Config location: ~/.config/keplr/
+   - Config location: ~/.config/kplr/
 10. Print next steps:
-   "Try: keplr shard <yourfile-or-directory>"
+   "Try: kplr shard <yourfile-or-directory>"
 11. If fewer than 8 providers are connected, print a warning that sharding still requires the full fixed provider catalog.
 ```
 
@@ -582,7 +582,7 @@ Flow:
    - Print summary:
        - File ID (UUID)
        - Each fragment location
-       - "To recover: keplr recover {file_id}"
+       - "To recover: kplr recover {file_id}"
 6. Continue to later files if an earlier file fails, but do not delete failed files
 7. Return an error at the end if any file in the batch failed
 
@@ -653,7 +653,7 @@ Flow:
 1. Open manifest
 2. Call list_files()
 3. If empty:
-   - Print "No backups yet. Try: keplr shard <file> [more_files...]"
+   - Print "No backups yet. Try: kplr shard <file> [more_files...]"
    - Return
 4. Print table:
    | File ID  | Name        | Size  | Fragments | Created    |
@@ -699,7 +699,7 @@ Flow:
 
 4. Show warnings:
    - If any provider hits >80% capacity: yellow warning
-   - If any provider down: red warning + "Run: keplr init to re-authenticate"
+   - If any provider down: red warning + "Run: kplr init to re-authenticate"
 
 Use indicatif spinner during checks (each provider check is async).
 ```
@@ -709,21 +709,21 @@ Use indicatif spinner during checks (each provider check is async).
 ## Prompt 18: README
 
 ```
-Generate a README.md for the keplr project.
+Generate a README.md for the kplr project.
 
 Sections:
 1. Title + tagline ("Encrypted distributed backup using Shamir's Secret Sharing")
-2. What is keplr (3-4 sentences explaining the concept)
+2. What is kplr (3-4 sentences explaining the concept)
 3. Status: "Pre-alpha v1 spec - personal use only, breaking changes expected"
 4. Installation:
    - From source: cargo install --path .
    - Requirements: Rust 1.75+, Linux/macOS
 5. Quick start:
    ```
-   keplr init
-   keplr shard ~/important.pdf
-   keplr list
-   keplr recover <file-id>
+   kplr init
+   kplr shard ~/important.pdf
+   kplr list
+   kplr recover <file-id>
    ```
 6. How it works (brief):
    - Files compressed with zstd
@@ -739,9 +739,9 @@ Sections:
    - CLI only (no GUI)
    - Linux/macOS only
 8. Configuration:
-   - Config: ~/.config/keplr/config.toml
-   - Manifest: ~/.config/keplr/manifest.db
-   - Secrets: ~/.config/keplr/secrets/
+   - Config: ~/.config/kplr/config.toml
+   - Manifest: ~/.config/kplr/manifest.db
+   - Secrets: ~/.config/kplr/secrets/
 9. Roadmap (link to FEATURE_LIST.md or inline):
    - later: standalone delete + export-manifest commands, streaming
    - v0.3.0: GUI, mobile app, scheduling
@@ -753,7 +753,7 @@ Sections:
 ## Prompt 19: Bug Hunt
 
 ```
-Review the keplr codebase for these issues:
+Review the kplr codebase for these issues:
 
 1. Any unwrap() calls outside of tests? Replace with proper error handling.
 2. Any panics in production code? Replace with returned errors.

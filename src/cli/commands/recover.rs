@@ -16,7 +16,7 @@ use crate::crypto::encryption::Cipher;
 use crate::crypto::fragmentation::{ErasureCoder, Fragmenter};
 use crate::crypto::hashing;
 use crate::crypto::key_derivation::derive_key;
-use crate::error::KeplrError;
+use crate::error::KplrError;
 use crate::models::{ChunkMetadata, EncodingScheme};
 use crate::providers::load_provider;
 use crate::storage::config::manifest_path_async;
@@ -61,9 +61,9 @@ pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
     let progress_style = ProgressStyle::with_template(
         "{spinner:.green} {msg} [{elapsed_precise}] {bar:40.cyan/blue} {pos}/{len}",
     )
-    .map_err(|err| KeplrError::Other(err.into()))?;
+    .map_err(|err| KplrError::Other(err.into()))?;
     let shard_style = ProgressStyle::with_template("{spinner:.green} {msg} [{elapsed_precise}]")
-        .map_err(|err| KeplrError::Other(err.into()))?;
+        .map_err(|err| KplrError::Other(err.into()))?;
     let chunk_groups = group_fragments_by_chunk(fragments);
     let chunk_metadata = metadata_by_chunk(chunk_metadata);
     let required_fragments = chunk_groups
@@ -83,11 +83,11 @@ pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
 
     let salt_bytes = STANDARD
         .decode(&file_entry.kdf_salt)
-        .map_err(|err| KeplrError::Crypto(err.to_string()))?;
+        .map_err(|err| KplrError::Crypto(err.to_string()))?;
     let salt: [u8; 16] = salt_bytes
         .as_slice()
         .try_into()
-        .map_err(|_| KeplrError::Crypto("invalid stored KDF salt".to_string()))?;
+        .map_err(|_| KplrError::Crypto("invalid stored KDF salt".to_string()))?;
     let key = derive_key(&passphrase, &salt)?;
     let cipher = Cipher::new(key);
     let mut output_file = tokio::fs::File::create(&output_path).await?;
@@ -122,7 +122,7 @@ pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
         println!("Decrypting chunk {}...", chunk_index + 1);
         let decrypted = cipher
             .decrypt(&encrypted)
-            .map_err(|_| KeplrError::Crypto("Wrong passphrase or corrupted data".to_string()))?;
+            .map_err(|_| KplrError::Crypto("Wrong passphrase or corrupted data".to_string()))?;
 
         println!("Decompressing chunk {}...", chunk_index + 1);
         let decompressed = compression::decompress(&decrypted)?;
@@ -134,7 +134,7 @@ pub async fn run(file_id: String, output: Option<PathBuf>) -> Result<()> {
     download_progress.finish_with_message("Downloaded required shards");
 
     if hex::encode(file_hasher.finalize()) != file_entry.file_hash {
-        return Err(KeplrError::Crypto("File integrity check failed".to_string()).into());
+        return Err(KplrError::Crypto("File integrity check failed".to_string()).into());
     }
 
     println!("\u{2713} Recovered to {}", output_path.display());
@@ -226,7 +226,7 @@ async fn download_chunk_fragments(
                 fragment.fragment_index + 1,
                 fragment.provider
             ));
-            Ok::<_, KeplrError>((fragment, bytes))
+            Ok::<_, KplrError>((fragment, bytes))
         });
     }
 
@@ -284,7 +284,7 @@ async fn download_chunk_fragments(
     }
 
     if !reached_threshold {
-        return Err(KeplrError::InsufficientFragments {
+        return Err(KplrError::InsufficientFragments {
             have: recovered_fragments.len(),
             need: required_fragments,
         }

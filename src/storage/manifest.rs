@@ -3,7 +3,7 @@ use std::str::FromStr;
 
 use rusqlite::{params, Connection};
 
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 use crate::models::{ChunkMetadata, EncodingScheme, FileEntry, FileStatus, Fragment};
 
 pub struct Manifest {
@@ -12,7 +12,7 @@ pub struct Manifest {
 
 impl Manifest {
     pub fn open(path: &Path) -> Result<Self> {
-        let conn = Connection::open(path).map_err(|err| KeplrError::Storage(err.to_string()))?;
+        let conn = Connection::open(path).map_err(|err| KplrError::Storage(err.to_string()))?;
         let manifest = Self { conn };
         manifest.init_schema()?;
         Ok(manifest)
@@ -61,19 +61,19 @@ impl Manifest {
                 );
                 ",
             )
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
 
         let has_chunk_index = {
             let mut stmt = self
                 .conn
                 .prepare("PRAGMA table_info(fragments)")
-                .map_err(|err| KeplrError::Storage(err.to_string()))?;
+                .map_err(|err| KplrError::Storage(err.to_string()))?;
             let rows = stmt
                 .query_map([], |row| row.get::<_, String>(1))
-                .map_err(|err| KeplrError::Storage(err.to_string()))?;
+                .map_err(|err| KplrError::Storage(err.to_string()))?;
 
             rows.collect::<std::result::Result<Vec<_>, _>>()
-                .map_err(|err| KeplrError::Storage(err.to_string()))?
+                .map_err(|err| KplrError::Storage(err.to_string()))?
                 .into_iter()
                 .any(|name| name == "chunk_index")
         };
@@ -84,7 +84,7 @@ impl Manifest {
                     "ALTER TABLE fragments ADD COLUMN chunk_index INTEGER NOT NULL DEFAULT 0",
                     [],
                 )
-                .map_err(|err| KeplrError::Storage(err.to_string()))?;
+                .map_err(|err| KplrError::Storage(err.to_string()))?;
         }
 
         Ok(())
@@ -111,7 +111,7 @@ impl Manifest {
                     file.status.as_str(),
                 ],
             )
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
         Ok(())
     }
 
@@ -135,7 +135,7 @@ impl Manifest {
                     fragment.fragment_hash,
                 ],
             )
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
         Ok(())
     }
 
@@ -158,7 +158,7 @@ impl Manifest {
                     metadata.encrypted_len,
                 ],
             )
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
         Ok(())
     }
 
@@ -170,7 +170,7 @@ impl Manifest {
         let tx = self
             .conn
             .transaction()
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
         tx.execute(
             "
             INSERT INTO chunk_metadata (
@@ -188,7 +188,7 @@ impl Manifest {
                 metadata.encrypted_len,
             ],
         )
-        .map_err(|err| KeplrError::Storage(err.to_string()))?;
+        .map_err(|err| KplrError::Storage(err.to_string()))?;
 
         for fragment in fragments {
             tx.execute(
@@ -209,11 +209,11 @@ impl Manifest {
                     fragment.fragment_hash,
                 ],
             )
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
         }
 
         tx.commit()
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
         Ok(())
     }
 
@@ -228,10 +228,10 @@ impl Manifest {
                 ",
                 params![status.as_str(), file_id],
             )
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
 
         if updated == 0 {
-            return Err(KeplrError::NotFound(file_id.to_string()));
+            return Err(KplrError::NotFound(file_id.to_string()));
         }
 
         Ok(())
@@ -248,7 +248,7 @@ impl Manifest {
                 WHERE id = ?1
                 ",
             )
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
 
         stmt.query_row(params![id], |row| {
             let created_at: String = row.get(7)?;
@@ -280,8 +280,8 @@ impl Manifest {
             })
         })
         .map_err(|err| match err {
-            rusqlite::Error::QueryReturnedNoRows => KeplrError::NotFound(id.to_string()),
-            _ => KeplrError::Storage(err.to_string()),
+            rusqlite::Error::QueryReturnedNoRows => KplrError::NotFound(id.to_string()),
+            _ => KplrError::Storage(err.to_string()),
         })
     }
 
@@ -296,20 +296,20 @@ impl Manifest {
                 ORDER BY created_at DESC
                 ",
             )
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
 
         let rows = stmt
             .query_map(params![format!("{query}%")], |row| row.get::<_, String>(0))
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
 
         let matches = rows
             .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
 
         match matches.len() {
-            0 => Err(KeplrError::NotFound(query.to_string())),
+            0 => Err(KplrError::NotFound(query.to_string())),
             1 => Ok(matches[0].clone()),
-            _ => Err(KeplrError::Config(format!(
+            _ => Err(KplrError::Config(format!(
                 "file id prefix is ambiguous: {query}"
             ))),
         }
@@ -327,7 +327,7 @@ impl Manifest {
                 ORDER BY chunk_index ASC, fragment_index ASC
                 ",
             )
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
 
         let rows = stmt
             .query_map(params![file_id], |row| {
@@ -342,10 +342,10 @@ impl Manifest {
                     fragment_hash: row.get(7)?,
                 })
             })
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
 
         rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|err| KeplrError::Storage(err.to_string()))
+            .map_err(|err| KplrError::Storage(err.to_string()))
     }
 
     pub fn get_chunk_metadata(&self, file_id: &str) -> Result<Vec<ChunkMetadata>> {
@@ -360,7 +360,7 @@ impl Manifest {
                 ORDER BY chunk_index ASC
                 ",
             )
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
 
         let rows = stmt
             .query_map(params![file_id], |row| {
@@ -381,10 +381,10 @@ impl Manifest {
                     encrypted_len: row.get(6)?,
                 })
             })
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
 
         rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|err| KeplrError::Storage(err.to_string()))
+            .map_err(|err| KplrError::Storage(err.to_string()))
     }
 
     pub fn expected_fragments_for_file(&self, file: &FileEntry) -> Result<usize> {
@@ -435,7 +435,7 @@ impl Manifest {
                 LIMIT 1
                 ",
             )
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
 
         match stmt.query_row(params![file_hash], |row| {
             let created_at: String = row.get(7)?;
@@ -468,7 +468,7 @@ impl Manifest {
         }) {
             Ok(file) => Ok(Some(file)),
             Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-            Err(err) => Err(KeplrError::Storage(err.to_string())),
+            Err(err) => Err(KplrError::Storage(err.to_string())),
         }
     }
 
@@ -489,7 +489,7 @@ impl Manifest {
                 LIMIT 1
                 ",
             )
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
 
         match stmt.query_row(params![name, size as i64], |row| {
             let created_at: String = row.get(7)?;
@@ -522,7 +522,7 @@ impl Manifest {
         }) {
             Ok(file) => Ok(Some(file)),
             Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-            Err(err) => Err(KeplrError::Storage(err.to_string())),
+            Err(err) => Err(KplrError::Storage(err.to_string())),
         }
     }
 
@@ -538,7 +538,7 @@ impl Manifest {
                 ORDER BY created_at DESC
                 ",
             )
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
 
         let rows = stmt
             .query_map([], |row| {
@@ -570,23 +570,23 @@ impl Manifest {
                     })?,
                 })
             })
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
 
         rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|err| KeplrError::Storage(err.to_string()))
+            .map_err(|err| KplrError::Storage(err.to_string()))
     }
 
     pub fn delete_fragment(&self, fragment_id: &str) -> Result<()> {
         self.conn
             .execute("DELETE FROM fragments WHERE id = ?1", params![fragment_id])
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
         Ok(())
     }
 
     pub fn delete_file(&self, file_id: &str) -> Result<()> {
         self.conn
             .execute("DELETE FROM files WHERE id = ?1", params![file_id])
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
         Ok(())
     }
 
@@ -596,16 +596,16 @@ impl Manifest {
                 "DELETE FROM chunk_metadata WHERE file_id = ?1",
                 params![file_id],
             )
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
         self.conn
             .execute(
                 "DELETE FROM fragments WHERE file_id = ?1",
                 params![file_id],
             )
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
         self.conn
             .execute("DELETE FROM files WHERE id = ?1", params![file_id])
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
         Ok(())
     }
 
@@ -621,7 +621,7 @@ impl Manifest {
                 ORDER BY created_at DESC
                 ",
             )
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
 
         let rows = stmt
             .query_map([], |row| {
@@ -653,20 +653,20 @@ impl Manifest {
                     })?,
                 })
             })
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
 
         rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|err| KeplrError::Storage(err.to_string()))
+            .map_err(|err| KplrError::Storage(err.to_string()))
     }
 
     pub fn count_fragments_for_provider(&self, provider: &str) -> Result<u64> {
         let mut stmt = self
             .conn
             .prepare("SELECT COUNT(*) FROM fragments WHERE provider = ?1")
-            .map_err(|err| KeplrError::Storage(err.to_string()))?;
+            .map_err(|err| KplrError::Storage(err.to_string()))?;
 
         stmt.query_row(params![provider], |row| row.get(0))
-            .map_err(|err| KeplrError::Storage(err.to_string()))
+            .map_err(|err| KplrError::Storage(err.to_string()))
     }
 }
 
@@ -675,7 +675,7 @@ mod tests {
     use tempfile::tempdir;
 
     use super::Manifest;
-    use crate::error::KeplrError;
+    use crate::error::KplrError;
     use crate::models::{ChunkMetadata, EncodingScheme, FileEntry, FileStatus, Fragment};
 
     fn sample_file(status: FileStatus) -> FileEntry {
@@ -892,7 +892,7 @@ mod tests {
 
         let err = manifest.get_file("missing").unwrap_err();
 
-        assert!(matches!(err, KeplrError::NotFound(id) if id == "missing"));
+        assert!(matches!(err, KplrError::NotFound(id) if id == "missing"));
     }
 
     #[test]

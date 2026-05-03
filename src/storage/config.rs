@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 
 const DEFAULT_MAX_FILE_SIZE: u64 = 10_737_418_240;
 const DEFAULT_CHUNK_SIZE: u64 = 1_073_741_824;
@@ -58,36 +58,36 @@ impl Config {
             return Ok(Self::default());
         }
 
-        let data = fs::read_to_string(path).map_err(|err| KeplrError::Config(err.to_string()))?;
+        let data = fs::read_to_string(path).map_err(|err| KplrError::Config(err.to_string()))?;
         let mut config: Self =
-            toml::from_str(&data).map_err(|err| KeplrError::Config(err.to_string()))?;
+            toml::from_str(&data).map_err(|err| KplrError::Config(err.to_string()))?;
         config.migrate_legacy_limits();
         Ok(config)
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|err| KeplrError::Config(err.to_string()))?;
+            fs::create_dir_all(parent).map_err(|err| KplrError::Config(err.to_string()))?;
         }
 
         let data =
-            toml::to_string_pretty(self).map_err(|err| KeplrError::Config(err.to_string()))?;
-        fs::write(path, data).map_err(|err| KeplrError::Config(err.to_string()))
+            toml::to_string_pretty(self).map_err(|err| KplrError::Config(err.to_string()))?;
+        fs::write(path, data).map_err(|err| KplrError::Config(err.to_string()))
     }
 
     pub async fn load_async(path: &Path) -> Result<Self> {
         if !tokio::fs::try_exists(path)
             .await
-            .map_err(|err| KeplrError::Config(err.to_string()))?
+            .map_err(|err| KplrError::Config(err.to_string()))?
         {
             return Ok(Self::default());
         }
 
         let data = tokio::fs::read_to_string(path)
             .await
-            .map_err(|err| KeplrError::Config(err.to_string()))?;
+            .map_err(|err| KplrError::Config(err.to_string()))?;
         let mut config: Self =
-            toml::from_str(&data).map_err(|err| KeplrError::Config(err.to_string()))?;
+            toml::from_str(&data).map_err(|err| KplrError::Config(err.to_string()))?;
         config.migrate_legacy_limits();
         Ok(config)
     }
@@ -96,14 +96,14 @@ impl Config {
         if let Some(parent) = path.parent() {
             tokio::fs::create_dir_all(parent)
                 .await
-                .map_err(|err| KeplrError::Config(err.to_string()))?;
+                .map_err(|err| KplrError::Config(err.to_string()))?;
         }
 
         let data =
-            toml::to_string_pretty(self).map_err(|err| KeplrError::Config(err.to_string()))?;
+            toml::to_string_pretty(self).map_err(|err| KplrError::Config(err.to_string()))?;
         tokio::fs::write(path, data)
             .await
-            .map_err(|err| KeplrError::Config(err.to_string()))
+            .map_err(|err| KplrError::Config(err.to_string()))
     }
 
     fn migrate_legacy_limits(&mut self) {
@@ -145,9 +145,9 @@ impl Config {
 
 pub fn config_dir() -> Result<PathBuf> {
     let base = dirs::config_dir()
-        .ok_or_else(|| KeplrError::Config("unable to determine config directory".to_string()))?;
-    let path = base.join("keplr");
-    fs::create_dir_all(&path).map_err(|err| KeplrError::Config(err.to_string()))?;
+        .ok_or_else(|| KplrError::Config("unable to determine config directory".to_string()))?;
+    let path = base.join("kplr");
+    fs::create_dir_all(&path).map_err(|err| KplrError::Config(err.to_string()))?;
     Ok(path)
 }
 
@@ -161,11 +161,11 @@ pub fn manifest_path() -> Result<PathBuf> {
 
 pub async fn config_dir_async() -> Result<PathBuf> {
     let base = dirs::config_dir()
-        .ok_or_else(|| KeplrError::Config("unable to determine config directory".to_string()))?;
-    let path = base.join("keplr");
+        .ok_or_else(|| KplrError::Config("unable to determine config directory".to_string()))?;
+    let path = base.join("kplr");
     tokio::fs::create_dir_all(&path)
         .await
-        .map_err(|err| KeplrError::Config(err.to_string()))?;
+        .map_err(|err| KplrError::Config(err.to_string()))?;
     Ok(path)
 }
 

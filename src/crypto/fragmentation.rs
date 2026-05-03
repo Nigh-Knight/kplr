@@ -1,6 +1,6 @@
 use sharks::{Share, Sharks};
 
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 
 pub struct Fragmenter {
     threshold: u8,
@@ -22,13 +22,13 @@ pub struct ErasureCoder {
 impl ErasureCoder {
     pub fn new(data_shards: usize, total_shards: usize) -> Result<Self> {
         if data_shards < 2 {
-            return Err(KeplrError::Crypto(
+            return Err(KplrError::Crypto(
                 "erasure coding threshold must be at least 2".to_string(),
             ));
         }
 
         if data_shards > total_shards {
-            return Err(KeplrError::Crypto(
+            return Err(KplrError::Crypto(
                 "erasure coding threshold cannot exceed total shards".to_string(),
             ));
         }
@@ -58,10 +58,10 @@ impl ErasureCoder {
             self.data_shards,
             self.parity_shards(),
         )
-        .map_err(|err| KeplrError::Crypto(err.to_string()))?;
+        .map_err(|err| KplrError::Crypto(err.to_string()))?;
         reed_solomon
             .encode(&mut shards)
-            .map_err(|err| KeplrError::Crypto(err.to_string()))?;
+            .map_err(|err| KplrError::Crypto(err.to_string()))?;
 
         Ok(EncodedShards {
             shards,
@@ -77,7 +77,7 @@ impl ErasureCoder {
     ) -> Result<Vec<u8>> {
         let have = shards.iter().filter(|shard| shard.is_some()).count();
         if have < self.data_shards {
-            return Err(KeplrError::InsufficientFragments {
+            return Err(KplrError::InsufficientFragments {
                 have,
                 need: self.data_shards,
             });
@@ -87,7 +87,7 @@ impl ErasureCoder {
             let mut data = Vec::new();
             for shard in shards.iter().take(self.data_shards) {
                 let shard = shard.as_ref().ok_or_else(|| {
-                    KeplrError::Crypto("missing data shard for 5-of-5 reconstruction".to_string())
+                    KplrError::Crypto("missing data shard for 5-of-5 reconstruction".to_string())
                 })?;
                 data.extend_from_slice(shard);
             }
@@ -99,17 +99,17 @@ impl ErasureCoder {
             self.data_shards,
             self.parity_shards(),
         )
-        .map_err(|err| KeplrError::Crypto(err.to_string()))?;
+        .map_err(|err| KplrError::Crypto(err.to_string()))?;
         let mut shards = shards;
         reed_solomon
             .reconstruct(&mut shards)
-            .map_err(|err| KeplrError::Crypto(err.to_string()))?;
+            .map_err(|err| KplrError::Crypto(err.to_string()))?;
 
         let mut data =
             Vec::with_capacity(self.data_shards * shards[0].as_ref().map_or(0, Vec::len));
         for shard in shards.iter().take(self.data_shards) {
             let shard = shard.as_ref().ok_or_else(|| {
-                KeplrError::Crypto("missing reconstructed data shard".to_string())
+                KplrError::Crypto("missing reconstructed data shard".to_string())
             })?;
             data.extend_from_slice(shard);
         }
@@ -125,13 +125,13 @@ impl ErasureCoder {
 impl Fragmenter {
     pub fn new(threshold: u8, total_shards: u8) -> Result<Self> {
         if threshold < 2 {
-            return Err(KeplrError::Crypto(
+            return Err(KplrError::Crypto(
                 "fragmentation threshold must be at least 2".to_string(),
             ));
         }
 
         if threshold > total_shards {
-            return Err(KeplrError::Crypto(
+            return Err(KplrError::Crypto(
                 "fragmentation threshold cannot exceed total shards".to_string(),
             ));
         }
@@ -155,7 +155,7 @@ impl Fragmenter {
 
     pub fn reconstruct(&self, fragments: &[Vec<u8>]) -> Result<Vec<u8>> {
         if fragments.len() < self.threshold as usize {
-            return Err(KeplrError::InsufficientFragments {
+            return Err(KplrError::InsufficientFragments {
                 have: fragments.len(),
                 need: self.threshold as usize,
             });
@@ -165,14 +165,14 @@ impl Fragmenter {
             .iter()
             .map(|fragment| {
                 Share::try_from(fragment.as_slice())
-                    .map_err(|err| KeplrError::Crypto(err.to_string()))
+                    .map_err(|err| KplrError::Crypto(err.to_string()))
             })
             .collect::<Result<_>>()?;
 
         let sharks = Sharks(self.threshold);
         sharks
             .recover(&shares)
-            .map_err(|err| KeplrError::Crypto(err.to_string()))
+            .map_err(|err| KplrError::Crypto(err.to_string()))
     }
 }
 
@@ -181,12 +181,12 @@ mod tests {
     use rand::RngCore;
 
     use super::{ErasureCoder, Fragmenter};
-    use crate::error::KeplrError;
+    use crate::error::KplrError;
 
     #[test]
     fn fragmentation_produces_three_fragments() {
         let fragmenter = Fragmenter::new(2, 3).unwrap();
-        let fragments = fragmenter.fragment(b"keplr").unwrap();
+        let fragments = fragmenter.fragment(b"kplr").unwrap();
 
         assert_eq!(fragments.len(), 3);
         assert!(fragments.iter().all(|fragment| !fragment.is_empty()));
@@ -216,15 +216,15 @@ mod tests {
         let err = fragmenter.reconstruct(&single).unwrap_err();
         assert!(matches!(
             err,
-            KeplrError::InsufficientFragments { have: 1, need: 2 }
+            KplrError::InsufficientFragments { have: 1, need: 2 }
         ));
     }
 
     #[test]
     fn invalid_threshold_returns_crypto_error() {
-        assert!(matches!(Fragmenter::new(0, 3), Err(KeplrError::Crypto(_))));
-        assert!(matches!(Fragmenter::new(1, 3), Err(KeplrError::Crypto(_))));
-        assert!(matches!(Fragmenter::new(4, 3), Err(KeplrError::Crypto(_))));
+        assert!(matches!(Fragmenter::new(0, 3), Err(KplrError::Crypto(_))));
+        assert!(matches!(Fragmenter::new(1, 3), Err(KplrError::Crypto(_))));
+        assert!(matches!(Fragmenter::new(4, 3), Err(KplrError::Crypto(_))));
     }
 
     #[test]

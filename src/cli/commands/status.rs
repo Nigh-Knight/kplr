@@ -141,7 +141,7 @@ pub async fn run() -> Result<()> {
     if has_down_provider {
         println!(
             "{}",
-            "Warning: one or more providers are down. Run: keplr init to re-authenticate".red()
+            "Warning: one or more providers are down. Run: kplr init to re-authenticate".red()
         );
     }
 

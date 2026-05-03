@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 use crate::providers::{CloudProvider, Quota};
 use crate::storage::secrets::{load_secret_async, save_secret_async};
 
@@ -15,7 +15,7 @@ const SECRET_FILE: &str = "box.json";
 const ENV_TOKEN: &str = "KEPLR_BOX_API_TOKEN";
 const BOX_API_BASE: &str = "https://api.box.com/2.0";
 const BOX_UPLOAD_URL: &str = "https://upload.box.com/api/2.0/files/content";
-const APP_FOLDER_NAME: &str = "keplr";
+const APP_FOLDER_NAME: &str = "kplr";
 const ROOT_FOLDER_ID: &str = "0";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -42,7 +42,7 @@ impl BoxProvider {
             return Ok(provider);
         }
 
-        let api_token = std::env::var(ENV_TOKEN).map_err(|_| KeplrError::AuthFailed {
+        let api_token = std::env::var(ENV_TOKEN).map_err(|_| KplrError::AuthFailed {
             provider: PROVIDER_NAME.to_string(),
         })?;
         let secrets = BoxSecrets { api_token };
@@ -88,7 +88,7 @@ impl BoxProvider {
             .map_err(|err| Self::provider_error(err.to_string()))
     }
 
-    async fn response_error(operation: &str, response: Response) -> KeplrError {
+    async fn response_error(operation: &str, response: Response) -> KplrError {
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         let body = body.trim();
@@ -151,8 +151,8 @@ impl BoxProvider {
             .ok_or_else(|| Self::provider_error("missing folder id in create response".to_string()))
     }
 
-    fn provider_error(message: String) -> KeplrError {
-        KeplrError::Provider {
+    fn provider_error(message: String) -> KplrError {
+        KplrError::Provider {
             provider: PROVIDER_NAME.to_string(),
             message,
         }

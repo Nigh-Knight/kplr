@@ -1,4 +1,4 @@
-# keplr v1 Feature List
+# kplr v1 Feature List
 
 **Priority levels:**
 - **P0** = Must have for v1 (no exceptions)
@@ -46,36 +46,36 @@
 
 ### CLI Framework
 
-- [ ] **`keplr` binary**
+- [ ] **`kplr` binary**
   - Compiles with `cargo build --release`
   - Installs with `cargo install --path .`
-  - **Acceptance:** `keplr --version` prints version
+  - **Acceptance:** `kplr --version` prints version
 
-- [ ] **`keplr --help`**
+- [ ] **`kplr --help`**
   - Lists all commands
   - Shows usage examples
   - **Acceptance:** Help output is readable, includes all 5 commands
 
 - [ ] **Subcommand parsing (clap v4 derive)**
-  - `keplr init`
-  - `keplr shard <file-or-dir> [more_files_or_dirs...] [--delete-after-upload]`
-  - `keplr recover <id>`
-  - `keplr list`
-  - `keplr status`
+  - `kplr init`
+  - `kplr shard <file-or-dir> [more_files_or_dirs...] [--delete-after-upload]`
+  - `kplr recover <id>`
+  - `kplr list`
+  - `kplr status`
 
 ### Configuration
 
-- [ ] **Config file at `~/.config/keplr/config.toml`**
-  - Created on `keplr init`
+- [ ] **Config file at `~/.config/kplr/config.toml`**
+  - Created on `kplr init`
   - Stores: provider catalog status, fixed threshold/total, KDF params
   - **Acceptance:** init creates valid TOML; subsequent commands read it
 
-- [ ] **Secrets directory at `~/.config/keplr/secrets/`**
+- [ ] **Secrets directory at `~/.config/kplr/secrets/`**
   - Stores OAuth tokens (encrypted with passphrase)
   - File permissions: 0600
   - **Acceptance:** files are 0600, tokens decrypt correctly
 
-- [ ] **Manifest DB at `~/.config/keplr/manifest.db`**
+- [ ] **Manifest DB at `~/.config/kplr/manifest.db`**
   - SQLite database
   - Schema initialized on first run
   - **Acceptance:** schema matches spec, CRUD operations work
@@ -124,7 +124,7 @@
   - Token stored encrypted
   - **Acceptance:** Same as Google Drive
 
-- [ ] **Upload to /Apps/keplr folder**
+- [ ] **Upload to /Apps/kplr folder**
   - Auto-create folder if missing
   - Returns Dropbox file path
   - **Acceptance:** File appears in Dropbox app folder
@@ -144,7 +144,7 @@
   - Refresh tokens supported
   - **Acceptance:** Auth flow completes
 
-- [ ] **Upload to /Apps/keplr folder**
+- [ ] **Upload to /Apps/kplr folder**
   - Uses Files.ReadWrite.AppFolder permission
   - **Acceptance:** File appears in OneDrive app folder
 
@@ -159,23 +159,23 @@
 
 - [ ] **Fixed provider catalog with full-bucket distribution**
   - Supported providers: `google_drive`, `dropbox`, `onedrive`, `mega`, `box`, `mediafire`, `blomp`, `koofr`
-  - User authenticates all 8 providers during `keplr init`
+  - User authenticates all 8 providers during `kplr init`
   - Every backup uploads 1 shard to each provider
   - Threshold is fixed at 4 and total shards fixed at 8
   - **Acceptance:** Init succeeds only after all 8 providers are authenticated and config reflects a fixed 4-of-8 layout
 
 ### Commands
 
-- [ ] **`keplr init`**
+- [ ] **`kplr init`**
   - Shows the fixed provider catalog with current connected/disconnected state
   - Lets the user choose which providers should remain connected
   - Runs provider auth flow only for newly selected providers
   - Removes saved credentials for providers the user deselects
   - Asks for master passphrase (twice for confirmation)
   - Writes config + manifest
-  - **Acceptance:** `keplr init` shows provider connection state, updates saved credentials to match the final selection, and preserves the fixed 4-of-8 backup model for later sharding
+  - **Acceptance:** `kplr init` shows provider connection state, updates saved credentials to match the final selection, and preserves the fixed 4-of-8 backup model for later sharding
 
-- [ ] **`keplr shard <file-or-dir> [more_files_or_dirs...] [--delete-after-upload]`**
+- [ ] **`kplr shard <file-or-dir> [more_files_or_dirs...] [--delete-after-upload]`**
   - Accepts one or more file or directory paths in a single invocation
   - Works with shell-expanded patterns such as `*.mp4`
   - Recursively expands provided directories into files before processing begins
@@ -195,9 +195,9 @@
   - If `--delete-after-upload` is set, deletes each local source file only after all chunks upload and manifest recording succeed for that file
   - Directory inputs are not deleted automatically; only successfully sharded source files are deleted
   - If a file fails at any step, that source file is not deleted
-  - **Acceptance:** `keplr shard photos/ --delete-after-upload` recursively shards files under `photos/`, returns 1 file ID per successfully sharded file, and removes only the successfully sharded source files after all chunk groups succeed
+  - **Acceptance:** `kplr shard photos/ --delete-after-upload` recursively shards files under `photos/`, returns 1 file ID per successfully sharded file, and removes only the successfully sharded source files after all chunk groups succeed
 
-- [ ] **`keplr recover <file-id>`**
+- [ ] **`kplr recover <file-id>`**
   - Looks up file in manifest
   - Identifies fragment locations for every chunk
   - Downloads fragments for each chunk (any 4 of 8)
@@ -213,12 +213,12 @@
   - Recreates parent directories automatically when the stored backup name contains relative path components
   - **Acceptance:** Recovered multi-chunk file exactly matches original (hash check)
 
-- [ ] **`keplr list`**
+- [ ] **`kplr list`**
   - Queries manifest for active files
   - Displays: ID, name, size, fragment count, status
   - **Acceptance:** Shows all sharded files with correct info
 
-- [ ] **`keplr status`**
+- [ ] **`kplr status`**
   - Pings all 8 configured providers
   - Shows online/offline status
   - Shows used/total capacity
@@ -228,7 +228,7 @@
 
 - [ ] **No panics in production code**
   - All `unwrap()` removed except in tests
-  - All errors flow through `KeplrError`
+  - All errors flow through `KplrError`
   - **Acceptance:** Pass `cargo clippy -- -D clippy::unwrap_used`
 
 - [ ] **User-facing error messages**
@@ -338,9 +338,9 @@
 
 ## v1.x Later: Explicitly NOT Now
 
-❌ Standalone `keplr delete <file-id>` command  
-❌ `keplr export-manifest` command  
-❌ `keplr config add/remove <provider>` commands  
+❌ Standalone `kplr delete <file-id>` command  
+❌ `kplr export-manifest` command  
+❌ `kplr config add/remove <provider>` commands  
 ❌ S3-compatible providers  
 ❌ Arbitrary provider plugins outside the fixed catalog  
 ❌ Streaming pipeline for files > 10GB  

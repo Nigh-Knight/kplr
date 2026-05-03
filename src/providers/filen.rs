@@ -14,7 +14,7 @@ use sha2::{Digest, Sha512};
 use tokio::sync::mpsc::UnboundedSender;
 use uuid::Uuid;
 
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 use crate::providers::{CloudProvider, Quota};
 use crate::storage::secrets::{load_secret_async, save_secret_async};
 
@@ -26,7 +26,7 @@ const ENV_2FA_CODE: &str = "FILEN_2FA_CODE";
 const GATEWAY: &str = "https://gateway.filen.io";
 const INGEST: &str = "https://ingest.filen.io";
 const EGEST: &str = "https://egest.filen.io";
-const APP_DIR: &str = "keplr";
+const APP_DIR: &str = "kplr";
 const FILEN_CHUNK_SIZE: usize = 1024 * 1024;
 const AUTH_VERSION: u8 = 2;
 const FILE_ENCRYPTION_VERSION: u8 = 2;
@@ -115,7 +115,7 @@ impl FilenProvider {
 
     fn from_secrets(secrets: FilenSecrets) -> Result<Self> {
         if secrets.email.trim().is_empty() || secrets.password.is_empty() {
-            return Err(KeplrError::AuthFailed {
+            return Err(KplrError::AuthFailed {
                 provider: PROVIDER_NAME.to_string(),
             });
         }
@@ -157,12 +157,12 @@ impl FilenProvider {
                     .with_prompt("Filen email")
                     .interact_text()
                     .map_err(anyhow::Error::from)
-                    .map_err(KeplrError::Other)?;
+                    .map_err(KplrError::Other)?;
                 let password = Password::with_theme(&theme)
                     .with_prompt("Filen password")
                     .interact()
                     .map_err(anyhow::Error::from)
-                    .map_err(KeplrError::Other)?;
+                    .map_err(KplrError::Other)?;
                 let two_factor_code =
                     std::env::var(ENV_2FA_CODE).unwrap_or_else(|_| DEFAULT_2FA_CODE.to_string());
 
@@ -437,7 +437,7 @@ impl FilenProvider {
         })
     }
 
-    async fn response_error(operation: &str, response: Response) -> KeplrError {
+    async fn response_error(operation: &str, response: Response) -> KplrError {
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         let body = body.trim();
@@ -448,8 +448,8 @@ impl FilenProvider {
         }
     }
 
-    fn provider_error(message: String) -> KeplrError {
-        KeplrError::Provider {
+    fn provider_error(message: String) -> KplrError {
+        KplrError::Provider {
             provider: PROVIDER_NAME.to_string(),
             message,
         }
@@ -778,10 +778,10 @@ mod tests {
 
     #[test]
     fn metadata_encryption_roundtrips() {
-        let encrypted = encrypt_metadata("keplr", "master-key").unwrap();
+        let encrypted = encrypt_metadata("kplr", "master-key").unwrap();
         let decrypted = decrypt_metadata(&encrypted, "master-key").unwrap();
 
-        assert_eq!(decrypted, "keplr");
+        assert_eq!(decrypted, "kplr");
     }
 
     #[test]
@@ -795,9 +795,9 @@ mod tests {
 
     #[test]
     fn file_name_hash_is_sha1_of_sha512() {
-        assert_eq!(hash_file_name("keplr").len(), 40);
-        assert_eq!(hash_file_name("keplr"), hash_file_name("keplr"));
-        assert_eq!(hash_file_name("Keplr"), hash_file_name("keplr"));
+        assert_eq!(hash_file_name("kplr").len(), 40);
+        assert_eq!(hash_file_name("kplr"), hash_file_name("kplr"));
+        assert_eq!(hash_file_name("Kplr"), hash_file_name("kplr"));
     }
 
     #[test]

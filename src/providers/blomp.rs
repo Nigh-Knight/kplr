@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 use crate::providers::{CloudProvider, Quota};
 use crate::storage::secrets::{load_secret_async, save_secret_async};
 
@@ -17,7 +17,7 @@ const ENV_PASSWORD: &str = "KEPLR_BLOMP_PASSWORD";
 const ENV_QUOTA_BYTES: &str = "KEPLR_BLOMP_QUOTA_BYTES";
 const AUTH_URL: &str = "https://authenticate.blomp.com/v2.0/tokens";
 const TENANT_NAME: &str = "storage";
-const APP_DIR: &str = "keplr";
+const APP_DIR: &str = "kplr";
 const DEFAULT_FREE_QUOTA_BYTES: u64 = 40 * 1024 * 1024 * 1024;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -50,7 +50,7 @@ impl BlompProvider {
 
     fn from_secrets(secrets: BlompSecrets) -> Result<Self> {
         if secrets.email.trim().is_empty() || secrets.password.is_empty() {
-            return Err(KeplrError::AuthFailed {
+            return Err(KplrError::AuthFailed {
                 provider: PROVIDER_NAME.to_string(),
             });
         }
@@ -106,12 +106,12 @@ impl BlompProvider {
             .with_prompt("Blomp email")
             .interact_text()
             .map_err(anyhow::Error::from)
-            .map_err(KeplrError::Other)?;
+            .map_err(KplrError::Other)?;
         let password = Password::with_theme(&theme)
             .with_prompt("Blomp password")
             .interact()
             .map_err(anyhow::Error::from)
-            .map_err(KeplrError::Other)?;
+            .map_err(KplrError::Other)?;
 
         Ok(BlompSecrets {
             email,
@@ -267,7 +267,7 @@ impl BlompProvider {
         }
     }
 
-    async fn response_error(operation: &str, response: Response) -> KeplrError {
+    async fn response_error(operation: &str, response: Response) -> KplrError {
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         let body = body.trim();
@@ -304,8 +304,8 @@ impl BlompProvider {
         }
     }
 
-    fn provider_error(message: String) -> KeplrError {
-        KeplrError::Provider {
+    fn provider_error(message: String) -> KplrError {
+        KplrError::Provider {
             provider: PROVIDER_NAME.to_string(),
             message,
         }
@@ -485,14 +485,14 @@ mod tests {
     }
 
     #[test]
-    fn object_name_uses_keplr_prefix_inside_email_container() {
+    fn object_name_uses_kplr_prefix_inside_email_container() {
         assert_eq!(
-            BlompProvider::object_name_from_file_id("/keplr/fragment.bin").unwrap(),
-            "keplr/fragment.bin"
+            BlompProvider::object_name_from_file_id("/kplr/fragment.bin").unwrap(),
+            "kplr/fragment.bin"
         );
         assert_eq!(
             BlompProvider::object_name_from_file_id("fragment.bin").unwrap(),
-            "keplr/fragment.bin"
+            "kplr/fragment.bin"
         );
     }
 

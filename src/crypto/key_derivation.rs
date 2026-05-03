@@ -1,17 +1,17 @@
 use argon2::{Algorithm, Argon2, Params, Version};
 use rand::RngCore;
 
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 
 pub fn derive_key(passphrase: &str, salt: &[u8; 16]) -> Result<[u8; 32]> {
     let params =
-        Params::new(65_536, 3, 4, Some(32)).map_err(|err| KeplrError::Crypto(err.to_string()))?;
+        Params::new(65_536, 3, 4, Some(32)).map_err(|err| KplrError::Crypto(err.to_string()))?;
     let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
 
     let mut key = [0u8; 32];
     argon2
         .hash_password_into(passphrase.as_bytes(), salt, &mut key)
-        .map_err(|err| KeplrError::Crypto(err.to_string()))?;
+        .map_err(|err| KplrError::Crypto(err.to_string()))?;
 
     Ok(key)
 }

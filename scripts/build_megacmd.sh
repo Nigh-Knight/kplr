@@ -10,7 +10,7 @@ emit_progress() {
   step="$1"
   total="$2"
   message="$3"
-  printf '::keplr-progress::%s/%s %s\n' "$step" "$total" "$message"
+  printf '::kplr-progress::%s/%s %s\n' "$step" "$total" "$message"
 }
 
 require_command() {

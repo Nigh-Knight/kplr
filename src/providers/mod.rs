@@ -13,7 +13,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use url::Url;
 
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 
 pub use trait_def::*;
 
@@ -28,7 +28,7 @@ pub fn provider_secret_file(name: &str) -> Result<&'static str> {
         "blomp" => Ok("blomp.json"),
         "koofr" => Ok("koofr.json"),
         "filen" => Ok("filen.json"),
-        other => Err(KeplrError::Config(format!("unknown provider: {other}"))),
+        other => Err(KplrError::Config(format!("unknown provider: {other}"))),
     }
 }
 
@@ -62,7 +62,7 @@ pub async fn authenticate_provider(name: &str) -> Result<()> {
             filen::FilenProvider::authenticate().await?;
         }
         other => {
-            return Err(KeplrError::Config(format!("unknown provider: {other}")));
+            return Err(KplrError::Config(format!("unknown provider: {other}")));
         }
     }
 
@@ -81,7 +81,7 @@ impl OAuthCallbackListener {
         let ipv6 = TcpListener::bind("[::1]:8080").await.ok();
 
         if ipv4.is_none() && ipv6.is_none() {
-            return Err(KeplrError::Provider {
+            return Err(KplrError::Provider {
                 provider: provider.to_string(),
                 message: "failed to bind OAuth callback server on localhost:8080".to_string(),
             });
@@ -117,7 +117,7 @@ impl OAuthCallbackListener {
                     return Ok(code);
                 }
             },
-            (None, None) => Err(KeplrError::Provider {
+            (None, None) => Err(KplrError::Provider {
                 provider: self.provider.to_string(),
                 message: "OAuth callback listener unavailable".to_string(),
             }),
@@ -132,7 +132,7 @@ impl OAuthCallbackListener {
         let (mut stream, _) = listener
             .accept()
             .await
-            .map_err(|err| KeplrError::Provider {
+            .map_err(|err| KplrError::Provider {
                 provider: provider.to_string(),
                 message: err.to_string(),
             })?;
@@ -141,7 +141,7 @@ impl OAuthCallbackListener {
         let read = stream
             .read(&mut buffer)
             .await
-            .map_err(|err| KeplrError::Provider {
+            .map_err(|err| KplrError::Provider {
                 provider: provider.to_string(),
                 message: err.to_string(),
             })?;
@@ -160,7 +160,7 @@ impl OAuthCallbackListener {
                 &mut stream,
                 "400 Bad Request",
                 "text/html; charset=utf-8",
-                "Invalid OAuth callback. Return to keplr and try again.",
+                "Invalid OAuth callback. Return to kplr and try again.",
             )
             .await?;
             return Ok(None);
@@ -171,7 +171,7 @@ impl OAuthCallbackListener {
                 &mut stream,
                 "400 Bad Request",
                 "text/html; charset=utf-8",
-                "Invalid OAuth callback. Return to keplr and try again.",
+                "Invalid OAuth callback. Return to kplr and try again.",
             )
             .await?;
             return Ok(None);
@@ -197,7 +197,7 @@ impl OAuthCallbackListener {
                 &mut stream,
                 "400 Bad Request",
                 "text/html; charset=utf-8",
-                "Missing authorization code. Return to keplr and try again.",
+                "Missing authorization code. Return to kplr and try again.",
             )
             .await?;
             return Ok(None);
@@ -226,7 +226,7 @@ impl OAuthCallbackListener {
                     .as_bytes(),
             )
             .await
-            .map_err(|err| KeplrError::Provider {
+            .map_err(|err| KplrError::Provider {
                 provider: "oauth_callback".to_string(),
                 message: err.to_string(),
             })
@@ -234,7 +234,7 @@ impl OAuthCallbackListener {
 
     fn success_page(message: &str) -> String {
         format!(
-            "<!doctype html><html><head><meta charset=\"utf-8\"><title>keplr authentication complete</title></head><body><p>{message}</p><p>This window should close automatically.</p><script>window.close();setTimeout(function(){{document.body.insertAdjacentHTML('beforeend','<p>You can close this tab if it stays open.</p>');}},750);</script></body></html>"
+            "<!doctype html><html><head><meta charset=\"utf-8\"><title>kplr authentication complete</title></head><body><p>{message}</p><p>This window should close automatically.</p><script>window.close();setTimeout(function(){{document.body.insertAdjacentHTML('beforeend','<p>You can close this tab if it stays open.</p>');}},750);</script></body></html>"
         )
     }
 }
@@ -250,6 +250,6 @@ pub async fn load_provider(name: &str) -> Result<Box<dyn CloudProvider>> {
         "blomp" => Ok(Box::new(blomp::BlompProvider::new().await?)),
         "koofr" => Ok(Box::new(koofr::KoofrProvider::new().await?)),
         "filen" => Ok(Box::new(filen::FilenProvider::new().await?)),
-        other => Err(KeplrError::Config(format!("unknown provider: {other}"))),
+        other => Err(KplrError::Config(format!("unknown provider: {other}"))),
     }
 }

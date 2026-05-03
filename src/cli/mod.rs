@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "keplr",
+    name = "kplr",
     about = "Encrypted distributed backup using Shamir's Secret Sharing",
     arg_required_else_help = true
 )]
@@ -30,7 +30,7 @@ pub enum Command {
     },
     /// Recover a previously sharded file
     Recover {
-        /// File ID from `keplr list`
+        /// File ID from `kplr list`
         file_id: String,
         /// Output path for the recovered file
         #[arg(short, long)]
@@ -45,7 +45,7 @@ pub enum Command {
     Status,
     /// Delete one or more backed-up files from all providers and the manifest
     Delete {
-        /// File IDs from `keplr list` (prefixes are sufficient)
+        /// File IDs from `kplr list` (prefixes are sufficient)
         file_ids: Vec<String>,
     },
     /// Delete fragments from incomplete uploads and remove them from the manifest

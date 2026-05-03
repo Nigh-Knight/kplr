@@ -7,7 +7,7 @@ use reqwest::{Client, Method, Response, StatusCode};
 use serde::Deserialize;
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 use crate::providers::{CloudProvider, Quota};
 use crate::storage::secrets::{load_secret_async, save_secret_async};
 
@@ -20,7 +20,7 @@ const ENV_PASSWORD: &str = "KEPLR_KOOFR_PASSWORD";
 const DAV_ROOT: &str = "https://app.koofr.net/dav/Koofr";
 const DAV_ACCOUNT_ROOT: &str = "https://app.koofr.net/dav";
 const API_ROOT: &str = "https://app.koofr.net/api/v2";
-const APP_DIR: &str = "keplr";
+const APP_DIR: &str = "kplr";
 const MIB: u64 = 1024 * 1024;
 
 #[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]
@@ -84,7 +84,7 @@ impl KoofrProvider {
         let credentials = if !secrets.username.trim().is_empty() && !password.is_empty() {
             format!("{}:{}", secrets.username.trim(), password)
         } else {
-            return Err(KeplrError::AuthFailed {
+            return Err(KplrError::AuthFailed {
                 provider: PROVIDER_NAME.to_string(),
             });
         };
@@ -125,12 +125,12 @@ impl KoofrProvider {
             .with_prompt("Koofr email")
             .interact_text()
             .map_err(anyhow::Error::from)
-            .map_err(KeplrError::Other)?;
+            .map_err(KplrError::Other)?;
         let password = Password::with_theme(&theme)
             .with_prompt("Koofr WebDAV app password")
             .interact()
             .map_err(anyhow::Error::from)
-            .map_err(KeplrError::Other)?;
+            .map_err(KplrError::Other)?;
 
         Ok(KoofrSecrets {
             api_token: String::new(),
@@ -300,7 +300,7 @@ impl KoofrProvider {
         })
     }
 
-    async fn response_error(operation: &str, response: Response) -> KeplrError {
+    async fn response_error(operation: &str, response: Response) -> KplrError {
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         let body = body.trim();
@@ -315,8 +315,8 @@ impl KoofrProvider {
         }
     }
 
-    fn provider_error(message: String) -> KeplrError {
-        KeplrError::Provider {
+    fn provider_error(message: String) -> KplrError {
+        KplrError::Provider {
             provider: PROVIDER_NAME.to_string(),
             message,
         }

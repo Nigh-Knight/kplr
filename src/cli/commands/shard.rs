@@ -18,7 +18,7 @@ use crate::crypto::encryption::Cipher;
 use crate::crypto::fragmentation::ErasureCoder;
 use crate::crypto::hashing;
 use crate::crypto::key_derivation::{derive_key, generate_salt};
-use crate::error::KeplrError;
+use crate::error::KplrError;
 use crate::models::{ChunkMetadata, EncodingScheme, FileEntry, FileStatus, Fragment};
 use crate::providers::load_provider;
 use crate::providers::Quota;
@@ -48,18 +48,18 @@ struct ProviderCapacity {
 
 pub async fn run(inputs: Vec<PathBuf>, delete_after_upload: bool) -> Result<()> {
     if inputs.is_empty() {
-        return Err(KeplrError::Config("at least one file path is required".to_string()).into());
+        return Err(KplrError::Config("at least one file path is required".to_string()).into());
     }
 
     let files = expand_input_paths(inputs)?;
     if files.is_empty() {
-        return Err(KeplrError::NotFound("no matching files found".to_string()).into());
+        return Err(KplrError::NotFound("no matching files found".to_string()).into());
     }
 
     let config = Config::load_async(&config_file_path_async().await?).await?;
     let threshold = config.default_threshold;
     if config.providers.len() < threshold as usize {
-        return Err(KeplrError::Config(format!(
+        return Err(KplrError::Config(format!(
             "not enough configured providers: have {}, need {}",
             config.providers.len(),
             threshold
@@ -68,12 +68,12 @@ pub async fn run(inputs: Vec<PathBuf>, delete_after_upload: bool) -> Result<()> 
     }
 
     let chunk_size = usize::try_from(config.chunk_size)
-        .map_err(|_| KeplrError::Config("chunk size exceeds platform limits".to_string()))?;
+        .map_err(|_| KplrError::Config("chunk size exceeds platform limits".to_string()))?;
     let manifest_db_path = manifest_path_async().await?;
     let passphrase = prompt_masked_passphrase("Passphrase")?;
     let mut provider_capacities = load_provider_capacities(&config.providers).await?;
     if provider_capacities.len() < threshold as usize {
-        return Err(KeplrError::Config(format!(
+        return Err(KplrError::Config(format!(
             "not enough providers with readable quota: have {}, need {}",
             provider_capacities.len(),
             threshold
@@ -83,7 +83,7 @@ pub async fn run(inputs: Vec<PathBuf>, delete_after_upload: bool) -> Result<()> 
     let progress = ProgressBar::new(files.len() as u64);
     progress.set_style(
         ProgressStyle::with_template("{spinner:.green} [{pos}/{len}] {msg}")
-            .map_err(|err| KeplrError::Other(err.into()))?,
+            .map_err(|err| KplrError::Other(err.into()))?,
     );
     progress.enable_steady_tick(Duration::from_millis(100));
 
@@ -180,7 +180,7 @@ async fn process_file(
     let metadata = tokio::fs::metadata(file_path).await?;
     let file_size = metadata.len();
     if file_size > max_file_size {
-        return Err(KeplrError::FileTooLarge {
+        return Err(KplrError::FileTooLarge {
             size: file_size,
             max: max_file_size,
         }
@@ -190,7 +190,7 @@ async fn process_file(
     let file_name = file_path
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or_else(|| KeplrError::Config("invalid file name".to_string()))?
+        .ok_or_else(|| KplrError::Config("invalid file name".to_string()))?
         .to_string();
 
     if let Some(existing) = Manifest::open(manifest_db_path)?
@@ -348,7 +348,7 @@ async fn upload_chunk(
                 let provider_file_id = provider
                     .upload(&remote_name, &bytes, Some(progress_tx))
                     .await?;
-                Ok::<_, KeplrError>(Fragment {
+                Ok::<_, KplrError>(Fragment {
                     id: uuid::Uuid::new_v4().to_string(),
                     file_id: upload_file_id,
                     chunk_index,
@@ -373,12 +373,12 @@ async fn upload_chunk(
         match result {
             Ok(Ok(fragment)) => uploaded_fragments.push(fragment),
             Ok(Err(err)) if err.is_rate_limited() => {
-                if let KeplrError::Provider { provider, .. } = &err {
+                if let KplrError::Provider { provider, .. } = &err {
                     rate_limited.push(provider.clone());
                 }
             }
             Ok(Err(err)) => hard_errors.push(err),
-            Err(err) => hard_errors.push(KeplrError::Other(anyhow::Error::new(err))),
+            Err(err) => hard_errors.push(KplrError::Other(anyhow::Error::new(err))),
         }
     }
 
@@ -390,7 +390,7 @@ async fn upload_chunk(
     if uploaded_fragments.len() < threshold as usize {
         cleanup_uploaded_fragments(&uploaded_fragments).await;
         let skipped = rate_limited.join(", ");
-        return Err(KeplrError::Provider {
+        return Err(KplrError::Provider {
             provider: skipped.clone(),
             message: format!(
                 "rate limited on [{skipped}]; only {}/{threshold} fragments uploaded",
@@ -475,7 +475,7 @@ fn select_providers_for_chunk(
     });
 
     if candidates.len() < threshold as usize {
-        return Err(KeplrError::Storage(format!(
+        return Err(KplrError::Storage(format!(
             "insufficient provider capacity for next chunk: have {}, need {}",
             candidates.len(),
             threshold
@@ -514,9 +514,9 @@ async fn cleanup_uploaded_fragments(fragments: &[Fragment]) {
 async fn verify_input_file(file_path: &Path) -> Result<()> {
     let metadata = tokio::fs::metadata(file_path)
         .await
-        .map_err(KeplrError::File)?;
+        .map_err(KplrError::File)?;
     if !metadata.is_file() {
-        return Err(KeplrError::File(std::io::Error::new(
+        return Err(KplrError::File(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "path is not a file",
         ))
@@ -550,7 +550,7 @@ fn expand_input_paths(inputs: Vec<PathBuf>) -> Result<Vec<InputFile>> {
         if has_glob_pattern(&pattern) {
             let matches = expand_pattern(&input)?;
             if matches.is_empty() {
-                return Err(KeplrError::NotFound(pattern.into_owned()).into());
+                return Err(KplrError::NotFound(pattern.into_owned()).into());
             }
             for path in matches {
                 push_input_path(&mut expanded, &mut seen, path, None)?;
@@ -569,8 +569,8 @@ fn push_input_path(
     path: PathBuf,
     relative_root: Option<&Path>,
 ) -> Result<()> {
-    let canonical = std::fs::canonicalize(&path).map_err(KeplrError::File)?;
-    let metadata = std::fs::metadata(&canonical).map_err(KeplrError::File)?;
+    let canonical = std::fs::canonicalize(&path).map_err(KplrError::File)?;
+    let metadata = std::fs::metadata(&canonical).map_err(KplrError::File)?;
 
     if metadata.is_dir() {
         let root = relative_root.unwrap_or_else(|| canonical.parent().unwrap_or(&canonical));
@@ -595,14 +595,14 @@ fn collect_directory_files(
     root: &Path,
 ) -> Result<()> {
     let mut entries = std::fs::read_dir(directory)
-        .map_err(KeplrError::File)?
+        .map_err(KplrError::File)?
         .collect::<std::io::Result<Vec<_>>>()
-        .map_err(KeplrError::File)?;
+        .map_err(KplrError::File)?;
     entries.sort_by_key(|entry| entry.path());
 
     for entry in entries {
         let path = entry.path();
-        let metadata = entry.metadata().map_err(KeplrError::File)?;
+        let metadata = entry.metadata().map_err(KplrError::File)?;
         if metadata.is_dir() {
             collect_directory_files(expanded, seen, &path, root)?;
         } else if metadata.is_file() {
@@ -649,9 +649,9 @@ fn expand_pattern(pattern: &Path) -> Result<Vec<PathBuf>> {
         let mut next = Vec::new();
         for base in current {
             if has_glob_pattern(part) {
-                let entries = std::fs::read_dir(&base).map_err(KeplrError::File)?;
+                let entries = std::fs::read_dir(&base).map_err(KplrError::File)?;
                 for entry in entries {
-                    let entry = entry.map_err(KeplrError::File)?;
+                    let entry = entry.map_err(KplrError::File)?;
                     let file_name = entry.file_name();
                     let candidate = file_name.to_string_lossy();
                     if wildcard_match(part, &candidate) {

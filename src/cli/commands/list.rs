@@ -11,7 +11,7 @@ pub async fn run(prefix: Option<String>) -> Result<()> {
     let files = manifest.list_files()?;
 
     if files.is_empty() {
-        println!("No backups yet. Try: keplr shard <file>");
+        println!("No backups yet. Try: kplr shard <file>");
         return Ok(());
     }
 

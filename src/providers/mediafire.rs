@@ -6,7 +6,7 @@ use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::{sleep, Duration};
 
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 use crate::providers::{CloudProvider, Quota};
 use crate::storage::secrets::{load_secret_async, save_secret_async};
 
@@ -39,7 +39,7 @@ impl MediaFireProvider {
             return Ok(provider);
         }
 
-        let api_token = std::env::var(ENV_TOKEN).map_err(|_| KeplrError::AuthFailed {
+        let api_token = std::env::var(ENV_TOKEN).map_err(|_| KplrError::AuthFailed {
             provider: PROVIDER_NAME.to_string(),
         })?;
         let secrets = MediaFireSecrets { api_token };
@@ -170,8 +170,8 @@ impl MediaFireProvider {
         ))
     }
 
-    fn provider_error(message: String) -> KeplrError {
-        KeplrError::Provider {
+    fn provider_error(message: String) -> KplrError {
+        KplrError::Provider {
             provider: PROVIDER_NAME.to_string(),
             message,
         }

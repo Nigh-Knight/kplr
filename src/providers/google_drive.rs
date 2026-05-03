@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 use crate::providers::{CloudProvider, OAuthCallbackListener, Quota};
 use crate::storage::secrets::{load_secret_async, save_secret_async};
 
@@ -75,12 +75,12 @@ impl GoogleDriveProvider {
             Some(secrets) => (secrets.client_id, secrets.client_secret),
             None => {
                 let client_id = std::env::var("KEPLR_GOOGLE_CLIENT_ID").map_err(|_| {
-                    KeplrError::AuthFailed {
+                    KplrError::AuthFailed {
                         provider: "google_drive".to_string(),
                     }
                 })?;
                 let client_secret = std::env::var("KEPLR_GOOGLE_CLIENT_SECRET").map_err(|_| {
-                    KeplrError::AuthFailed {
+                    KplrError::AuthFailed {
                         provider: "google_drive".to_string(),
                     }
                 })?;
@@ -101,7 +101,7 @@ impl GoogleDriveProvider {
         println!("Open this URL if the browser does not launch:\n{auth_url}");
 
         let code = callback_listener
-            .wait_for_code("Google authentication complete. You can return to keplr.")
+            .wait_for_code("Google authentication complete. You can return to kplr.")
             .await?;
         let token_response = oauth_client
             .exchange_code(AuthorizationCode::new(code))
@@ -277,7 +277,7 @@ impl GoogleDriveProvider {
         file_name: &str,
         data: &[u8],
     ) -> Result<reqwest::Response> {
-        let boundary = "keplr-google-boundary";
+        let boundary = "kplr-google-boundary";
         let metadata = serde_json::json!({
             "name": file_name,
             "parents": ["appDataFolder"],
@@ -331,14 +331,14 @@ impl GoogleDriveProvider {
         Ok(())
     }
 
-    fn provider_error(message: String) -> KeplrError {
-        KeplrError::Provider {
+    fn provider_error(message: String) -> KplrError {
+        KplrError::Provider {
             provider: "google_drive".to_string(),
             message,
         }
     }
 
-    fn lock_error() -> KeplrError {
+    fn lock_error() -> KplrError {
         Self::provider_error("mutex poisoned".to_string())
     }
 }

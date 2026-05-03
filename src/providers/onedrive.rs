@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 use crate::providers::{CloudProvider, OAuthCallbackListener, Quota};
 use crate::storage::secrets::{load_secret_async, save_secret_async};
 
@@ -69,7 +69,7 @@ impl OneDriveProvider {
             .await
             .map(|secrets| secrets.client_id)
             .or_else(|_| {
-                std::env::var("KEPLR_ONEDRIVE_CLIENT_ID").map_err(|_| KeplrError::AuthFailed {
+                std::env::var("KEPLR_ONEDRIVE_CLIENT_ID").map_err(|_| KplrError::AuthFailed {
                     provider: "onedrive".to_string(),
                 })
             })?;
@@ -91,7 +91,7 @@ impl OneDriveProvider {
         println!("Open this URL if the browser does not launch:\n{auth_url}");
 
         let code = callback_listener
-            .wait_for_code("OneDrive authentication complete. You can return to keplr.")
+            .wait_for_code("OneDrive authentication complete. You can return to kplr.")
             .await?;
         let token_response = oauth_client
             .exchange_code(AuthorizationCode::new(code))
@@ -399,14 +399,14 @@ impl OneDriveProvider {
         Ok(())
     }
 
-    fn provider_error(message: String) -> KeplrError {
-        KeplrError::Provider {
+    fn provider_error(message: String) -> KplrError {
+        KplrError::Provider {
             provider: "onedrive".to_string(),
             message,
         }
     }
 
-    fn lock_error() -> KeplrError {
+    fn lock_error() -> KplrError {
         Self::provider_error("mutex poisoned".to_string())
     }
 }

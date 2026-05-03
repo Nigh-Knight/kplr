@@ -2,7 +2,7 @@ use aes_gcm::aead::Aead;
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use rand::RngCore;
 
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 
 const NONCE_LEN: usize = 12;
 const TAG_LEN: usize = 16;
@@ -18,7 +18,7 @@ impl Cipher {
 
     pub fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>> {
         let cipher = Aes256Gcm::new_from_slice(&self.key)
-            .map_err(|err| KeplrError::Crypto(err.to_string()))?;
+            .map_err(|err| KplrError::Crypto(err.to_string()))?;
 
         let mut nonce_bytes = [0u8; NONCE_LEN];
         rand::thread_rng().fill_bytes(&mut nonce_bytes);
@@ -26,7 +26,7 @@ impl Cipher {
         let nonce = Nonce::from_slice(&nonce_bytes);
         let ciphertext = cipher
             .encrypt(nonce, plaintext)
-            .map_err(|err| KeplrError::Crypto(err.to_string()))?;
+            .map_err(|err| KplrError::Crypto(err.to_string()))?;
 
         let mut output = Vec::with_capacity(NONCE_LEN + ciphertext.len());
         output.extend_from_slice(&nonce_bytes);
@@ -36,20 +36,20 @@ impl Cipher {
 
     pub fn decrypt(&self, data: &[u8]) -> Result<Vec<u8>> {
         if data.len() < NONCE_LEN + TAG_LEN {
-            return Err(KeplrError::Crypto(
+            return Err(KplrError::Crypto(
                 "encrypted payload too short".to_string(),
             ));
         }
 
         let cipher = Aes256Gcm::new_from_slice(&self.key)
-            .map_err(|err| KeplrError::Crypto(err.to_string()))?;
+            .map_err(|err| KplrError::Crypto(err.to_string()))?;
 
         let (nonce_bytes, ciphertext) = data.split_at(NONCE_LEN);
         let nonce = Nonce::from_slice(nonce_bytes);
 
         cipher
             .decrypt(nonce, ciphertext)
-            .map_err(|err| KeplrError::Crypto(err.to_string()))
+            .map_err(|err| KplrError::Crypto(err.to_string()))
     }
 }
 
@@ -64,7 +64,7 @@ mod tests {
     #[test]
     fn roundtrip_encrypt_decrypt_works() {
         let cipher = Cipher::new(sample_key(1));
-        let plaintext = b"keplr secret data";
+        let plaintext = b"kplr secret data";
 
         let encrypted = cipher.encrypt(plaintext).unwrap();
         let decrypted = cipher.decrypt(&encrypted).unwrap();

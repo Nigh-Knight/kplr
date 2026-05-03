@@ -8,7 +8,7 @@
 
 ## 1. Project Identity
 
-**Project:** keplr  
+**Project:** kplr  
 **Version:** v1 (MVP, weekend build)  
 **Description:** Encrypted distributed backup CLI using Shamir's Secret Sharing  
 **Status:** Pre-alpha  
@@ -77,7 +77,7 @@ When writing a function, you might think: *"Let me handle every edge case and ad
 
 **STOP at the spec level.**
 
-Error handling: use `KeplrError` enum. That's it. Don't:
+Error handling: use `KplrError` enum. That's it. Don't:
 - Add custom error types per module
 - Add error recovery logic not specified
 - Add retry-with-backoff unless specified
@@ -95,9 +95,9 @@ Error handling: use `KeplrError` enum. That's it. Don't:
 - SHA-256 hashing for integrity
 
 ### Storage (P0)
-- SQLite manifest at `~/.config/keplr/manifest.db`
-- TOML config at `~/.config/keplr/config.toml`
-- OAuth secrets at `~/.config/keplr/secrets/`
+- SQLite manifest at `~/.config/kplr/manifest.db`
+- TOML config at `~/.config/kplr/config.toml`
+- OAuth secrets at `~/.config/kplr/secrets/`
 
 ### Providers (P0)
 - Google Drive (OAuth2, appDataFolder)
@@ -112,11 +112,11 @@ Error handling: use `KeplrError` enum. That's it. Don't:
 **Provider catalog is fixed to these 8. Every backup uses all 8 providers with the hardcoded 4-of-8 sharding model. No arbitrary plugins or custom providers.**
 
 ### Commands (P0)
-1. `keplr init` — first-time setup
-2. `keplr shard <file-or-dir> [more_files_or_dirs...] [--delete-after-upload]` — encrypt + distribute one or more files, or recursively process files inside provided directories
-3. `keplr recover <file-id>` — reconstruct
-4. `keplr list` — show backups
-5. `keplr status` — provider health
+1. `kplr init` — first-time setup
+2. `kplr shard <file-or-dir> [more_files_or_dirs...] [--delete-after-upload]` — encrypt + distribute one or more files, or recursively process files inside provided directories
+3. `kplr recover <file-id>` — reconstruct
+4. `kplr list` — show backups
+5. `kplr status` — provider health
 
 **Exactly these 5. No more, no less.**
 
@@ -184,7 +184,7 @@ If you think you need a new crate, ask first. Most likely the answer is:
 - Don't block the runtime
 
 ### Error handling
-- Single error type: `KeplrError` in `src/error.rs`
+- Single error type: `KplrError` in `src/error.rs`
 - Use `?` for propagation
 - Use `anyhow::Result` only at the CLI command boundary
 - No `.unwrap()` in production code (tests are fine)
@@ -265,7 +265,7 @@ Just hold the current chunk `Vec<u8>` and pass references (`&[u8]`) where possib
 
 ### Mistake #6: "I'll just add a tiny convenience method"
 
-You: *"Let me add a `keplr verify` command to check fragment integrity. Just one extra command, very useful."*
+You: *"Let me add a `kplr verify` command to check fragment integrity. Just one extra command, very useful."*
 
 **NO.** That's a later-version feature. Don't add it.
 
@@ -460,7 +460,7 @@ If at any point you find yourself wanting to add any of those: STOP. Re-read thi
 
 ## 16. Final Note
 
-The user (keplr's developer) has spent weeks ideating before committing to build. The biggest risk is scope creep destroying the weekend ship.
+The user (kplr's developer) has spent weeks ideating before committing to build. The biggest risk is scope creep destroying the weekend ship.
 
 Your job as an AI agent is to be a **scope-locked execution partner**, not a creative collaborator.
 

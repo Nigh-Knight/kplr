@@ -1,6 +1,6 @@
 use clap::Parser;
 
-use keplr::cli::Cli;
+use kplr::cli::Cli;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

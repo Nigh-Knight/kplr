@@ -11,7 +11,7 @@ use tokio::process::Command;
 use tokio::sync::mpsc::UnboundedSender;
 use uuid::Uuid;
 
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 use crate::providers::{CloudProvider, Quota};
 use crate::storage::secrets::{delete_secret_async, load_secret_async, save_secret_async};
 
@@ -21,8 +21,8 @@ const ENV_TOKEN: &str = "KEPLR_MEGA_API_TOKEN";
 const ENV_EMAIL: &str = "KEPLR_MEGA_EMAIL";
 const ENV_PASSWORD: &str = "KEPLR_MEGA_PASSWORD";
 const ENV_BIN_DIR: &str = "KEPLR_MEGACMD_BIN_DIR";
-const REMOTE_DIR: &str = "/Root/keplr";
-const BUILD_PROGRESS_PREFIX: &str = "::keplr-progress::";
+const REMOTE_DIR: &str = "/Root/kplr";
+const BUILD_PROGRESS_PREFIX: &str = "::kplr-progress::";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct MegaSecrets {
@@ -60,7 +60,7 @@ impl MegaProvider {
             });
         }
 
-        Err(KeplrError::AuthFailed {
+        Err(KplrError::AuthFailed {
             provider: PROVIDER_NAME.to_string(),
         })
     }
@@ -110,15 +110,15 @@ impl MegaProvider {
             .with_prompt("MEGA email")
             .interact_text()
             .map_err(anyhow::Error::from)
-            .map_err(KeplrError::Other)?;
+            .map_err(KplrError::Other)?;
         let password = Password::with_theme(&theme)
             .with_prompt("MEGA password")
             .interact()
             .map_err(anyhow::Error::from)
-            .map_err(KeplrError::Other)?;
+            .map_err(KplrError::Other)?;
 
         if email.trim().is_empty() || password.is_empty() {
-            return Err(KeplrError::AuthFailed {
+            return Err(KplrError::AuthFailed {
                 provider: PROVIDER_NAME.to_string(),
             });
         }
@@ -322,7 +322,7 @@ impl MegaProvider {
         let progress = ProgressBar::new_spinner();
         let style = ProgressStyle::with_template("{spinner:.green} {msg} [{elapsed_precise}]")
             .map_err(anyhow::Error::from)
-            .map_err(KeplrError::Other)?
+            .map_err(KplrError::Other)?
             .tick_strings(&[
                 "[>                   ]",
                 "[=>                  ]",
@@ -497,7 +497,7 @@ impl MegaProvider {
             while let Some(line) = reader
                 .next_line()
                 .await
-                .map_err(|err| KeplrError::Other(anyhow::Error::from(err)))?
+                .map_err(|err| KplrError::Other(anyhow::Error::from(err)))?
             {
                 if let Some((_step, _total, message)) = Self::parse_progress_line(&line) {
                     stdout_progress.set_message(message);
@@ -506,7 +506,7 @@ impl MegaProvider {
                 captured.push(line);
             }
 
-            Ok::<Vec<String>, KeplrError>(captured)
+            Ok::<Vec<String>, KplrError>(captured)
         });
 
         let stderr_task = tokio::spawn(async move {
@@ -516,12 +516,12 @@ impl MegaProvider {
             while let Some(line) = reader
                 .next_line()
                 .await
-                .map_err(|err| KeplrError::Other(anyhow::Error::from(err)))?
+                .map_err(|err| KplrError::Other(anyhow::Error::from(err)))?
             {
                 captured.push(line);
             }
 
-            Ok::<Vec<String>, KeplrError>(captured)
+            Ok::<Vec<String>, KplrError>(captured)
         });
 
         let status = child.wait().await.map_err(|err| {
@@ -699,7 +699,7 @@ impl MegaProvider {
             .and_then(|name| name.to_str())
             .filter(|name| !name.is_empty())
             .unwrap_or("fragment.bin");
-        let path = std::env::temp_dir().join(format!("keplr-mega-{}-{sanitized}", Uuid::new_v4()));
+        let path = std::env::temp_dir().join(format!("kplr-mega-{}-{sanitized}", Uuid::new_v4()));
         tokio::fs::write(&path, data)
             .await
             .map_err(|err| Self::provider_error(err.to_string()))?;
@@ -786,8 +786,8 @@ impl MegaProvider {
         (number * multiplier) as u64
     }
 
-    fn provider_error(message: String) -> KeplrError {
-        KeplrError::Provider {
+    fn provider_error(message: String) -> KplrError {
+        KplrError::Provider {
             provider: PROVIDER_NAME.to_string(),
             message,
         }
@@ -834,7 +834,7 @@ impl CloudProvider for MegaProvider {
     }
 
     async fn download(&self, file_id: &str) -> Result<Vec<u8>> {
-        let temp_path = std::env::temp_dir().join(format!("keplr-mega-dl-{}", Uuid::new_v4()));
+        let temp_path = std::env::temp_dir().join(format!("kplr-mega-dl-{}", Uuid::new_v4()));
         let output = self
             .run_logged_in_command("mega-get", [file_id, temp_path.to_string_lossy().as_ref()])
             .await?;
@@ -940,7 +940,7 @@ mod tests {
         std::env::set_var("PATH", dir.path());
         std::env::remove_var(ENV_BIN_DIR);
 
-        let resolved = MegaProvider::resolve_command_path("keplr-missing-megacmd-command");
+        let resolved = MegaProvider::resolve_command_path("kplr-missing-megacmd-command");
 
         if let Some(path) = original_path {
             std::env::set_var("PATH", path);
@@ -950,7 +950,7 @@ mod tests {
 
         assert_eq!(
             resolved,
-            std::path::PathBuf::from("keplr-missing-megacmd-command")
+            std::path::PathBuf::from("kplr-missing-megacmd-command")
         );
     }
 
@@ -989,7 +989,7 @@ mod tests {
 
     #[test]
     fn parse_progress_line_extracts_stage_information() {
-        let parsed = MegaProvider::parse_progress_line("::keplr-progress::3/4 Building MEGAcmd");
+        let parsed = MegaProvider::parse_progress_line("::kplr-progress::3/4 Building MEGAcmd");
 
         assert_eq!(parsed, Some((3, 4, "Building MEGAcmd".to_string())));
     }

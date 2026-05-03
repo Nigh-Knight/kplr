@@ -1,7 +1,7 @@
 use thiserror::Error;
 
 #[derive(Debug, Error)]
-pub enum KeplrError {
+pub enum KplrError {
     #[error("Crypto error: {0}")]
     Crypto(String),
 
@@ -33,10 +33,10 @@ pub enum KeplrError {
     Other(#[from] anyhow::Error),
 }
 
-impl KeplrError {
+impl KplrError {
     pub fn is_rate_limited(&self) -> bool {
         match self {
-            KeplrError::Provider { message, .. } => {
+            KplrError::Provider { message, .. } => {
                 let lower = message.to_lowercase();
                 // Filen: JSON body {"status":false,"message":"Rate limited."}
                 // Koofr/Blomp: HTTP 429 "Too Many Requests"
@@ -52,4 +52,4 @@ impl KeplrError {
     }
 }
 
-pub type Result<T> = std::result::Result<T, KeplrError>;
+pub type Result<T> = std::result::Result<T, KplrError>;

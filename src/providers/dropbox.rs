@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 use crate::providers::{CloudProvider, OAuthCallbackListener, Quota};
 use crate::storage::secrets::{load_secret_async, save_secret_async};
 
@@ -75,11 +75,11 @@ impl DropboxProvider {
             Some(secrets) => (secrets.app_key, secrets.app_secret),
             None => {
                 let app_key =
-                    std::env::var("KEPLR_DROPBOX_APP_KEY").map_err(|_| KeplrError::AuthFailed {
+                    std::env::var("KEPLR_DROPBOX_APP_KEY").map_err(|_| KplrError::AuthFailed {
                         provider: "dropbox".to_string(),
                     })?;
                 let app_secret = std::env::var("KEPLR_DROPBOX_APP_SECRET").map_err(|_| {
-                    KeplrError::AuthFailed {
+                    KplrError::AuthFailed {
                         provider: "dropbox".to_string(),
                     }
                 })?;
@@ -100,7 +100,7 @@ impl DropboxProvider {
         println!("Open this URL if the browser does not launch:\n{auth_url}");
 
         let code = callback_listener
-            .wait_for_code("Dropbox authentication complete. You can return to keplr.")
+            .wait_for_code("Dropbox authentication complete. You can return to kplr.")
             .await?;
         let token_response = oauth_client
             .exchange_code(AuthorizationCode::new(code))
@@ -395,18 +395,18 @@ impl DropboxProvider {
         Ok(())
     }
 
-    fn provider_error(message: String) -> KeplrError {
-        KeplrError::Provider {
+    fn provider_error(message: String) -> KplrError {
+        KplrError::Provider {
             provider: "dropbox".to_string(),
             message,
         }
     }
 
-    fn lock_error() -> KeplrError {
+    fn lock_error() -> KplrError {
         Self::provider_error("mutex poisoned".to_string())
     }
 
-    async fn response_error(operation: &str, response: Response) -> KeplrError {
+    async fn response_error(operation: &str, response: Response) -> KplrError {
         let status = response.status();
         let body = response.text().await.unwrap_or_else(|_| String::new());
         let body = body.trim();

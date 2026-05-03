@@ -1,10 +1,10 @@
-# keplr
+# kplr
 
 Encrypted distributed backup using Shamir's Secret Sharing.
 
-## What is keplr?
+## What is kplr?
 
-`keplr` is a CLI tool that backs up a file by compressing it, encrypting it, splitting the encrypted blob into shards, and storing those shards across multiple cloud providers. The design goal is simple resilience: no single provider holds the full backup, but any 4 of the 6 shards can reconstruct it. Metadata stays local in a SQLite manifest so the tool can track files and fragment locations. This is a scope-locked MVP.
+`kplr` is a CLI tool that backs up a file by compressing it, encrypting it, splitting the encrypted blob into shards, and storing those shards across multiple cloud providers. The design goal is simple resilience: no single provider holds the full backup, but any 4 of the 6 shards can reconstruct it. Metadata stays local in a SQLite manifest so the tool can track files and fragment locations. This is a scope-locked MVP.
 
 ## Status
 
@@ -30,18 +30,18 @@ git submodule update --init --recursive
 scripts/build_megacmd.sh
 ```
 
-If you select `mega` during `keplr init` and no usable `mega-*` binaries are present, keplr will attempt to run `scripts/build_megacmd.sh` automatically before authenticating Mega.
+If you select `mega` during `kplr init` and no usable `mega-*` binaries are present, kplr will attempt to run `scripts/build_megacmd.sh` automatically before authenticating Mega.
 
 ## Quick Start
 
 ```bash
-keplr init
-keplr shard ~/important.pdf ~/videos/*.mp4 --delete-after-upload
-keplr list
-keplr recover <file-id>
+kplr init
+kplr shard ~/important.pdf ~/videos/*.mp4 --delete-after-upload
+kplr list
+kplr recover <file-id>
 ```
 
-`keplr init` now shows the provider catalog as a selectable checklist. Existing connections start checked, deselecting removes saved credentials for that provider, and newly selected providers open their login flow only when needed.
+`kplr init` now shows the provider catalog as a selectable checklist. Existing connections start checked, deselecting removes saved credentials for that provider, and newly selected providers open their login flow only when needed.
 
 ## How It Works
 
@@ -64,15 +64,15 @@ keplr recover <file-id>
 
 ## Configuration
 
-- Config: `~/.config/keplr/config.toml`
-- Manifest: `~/.config/keplr/manifest.db`
-- Secrets: `~/.config/keplr/secrets/`
+- Config: `~/.config/kplr/config.toml`
+- Manifest: `~/.config/kplr/manifest.db`
+- Secrets: `~/.config/kplr/secrets/`
 
 ## Mega Packaging
 
 - `MEGAcmd` is vendored as the `third_party/MEGAcmd` git submodule.
 - `scripts/build_megacmd.sh` builds and installs the upstream binaries under `vendor/megacmd/<platform>/`.
-- Selecting `mega` during `keplr init` triggers that build automatically when no bundled or system `mega-*` commands are available.
+- Selecting `mega` during `kplr init` triggers that build automatically when no bundled or system `mega-*` commands are available.
 - The Mega provider looks for bundled `mega-*` binaries in `vendor/megacmd/<platform>/bin`, then `vendor/megacmd/bin`, then `libexec/megacmd/bin`, and finally falls back to `PATH`.
 - Override discovery with `KEPLR_MEGACMD_BIN_DIR` if you need a custom install location.
 

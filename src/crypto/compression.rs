@@ -1,13 +1,13 @@
 use std::io::Cursor;
 
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 
 pub fn compress(data: &[u8]) -> Result<Vec<u8>> {
-    zstd::encode_all(Cursor::new(data), 3).map_err(|err| KeplrError::Crypto(err.to_string()))
+    zstd::encode_all(Cursor::new(data), 3).map_err(|err| KplrError::Crypto(err.to_string()))
 }
 
 pub fn decompress(data: &[u8]) -> Result<Vec<u8>> {
-    zstd::decode_all(Cursor::new(data)).map_err(|err| KeplrError::Crypto(err.to_string()))
+    zstd::decode_all(Cursor::new(data)).map_err(|err| KplrError::Crypto(err.to_string()))
 }
 
 #[cfg(test)]
@@ -16,7 +16,7 @@ mod tests {
 
     #[test]
     fn compress_then_decompress_returns_original() {
-        let data = b"keplr backup data".repeat(128);
+        let data = b"kplr backup data".repeat(128);
 
         let compressed = compress(&data).unwrap();
         let decompressed = decompress(&compressed).unwrap();

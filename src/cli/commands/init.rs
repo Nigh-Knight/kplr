@@ -14,7 +14,7 @@ pub async fn run() -> Result<()> {
     let config_path = config_file_path_async().await?;
     let mut existing_config = Config::load_async(&config_path).await?;
 
-    println!("Welcome to keplr.");
+    println!("Welcome to kplr.");
     println!("This will configure your backup providers and local manifest.");
     println!("Space toggles providers. Enter confirms the selection.");
 
@@ -93,7 +93,7 @@ pub async fn run() -> Result<()> {
         );
     }
     println!();
-    println!("Try: keplr shard <yourfile>");
+    println!("Try: kplr shard <yourfile>");
 
     Ok(())
 }

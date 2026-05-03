@@ -1,4 +1,4 @@
-# keplr v1 Project Scaffold
+# kplr v1 Project Scaffold
 
 **For:** Codex / Claude Code  
 **Purpose:** Exact specification of what files to create and what's in them  
@@ -10,7 +10,7 @@
 Create this exact structure:
 
 ```
-keplr/
+kplr/
 ├── Cargo.toml
 ├── Cargo.lock              (auto-generated)
 ├── .gitignore
@@ -18,7 +18,7 @@ keplr/
 ├── src/
 │   ├── main.rs             (CLI entry point)
 │   ├── lib.rs              (library exports)
-│   ├── error.rs            (KeplrError type)
+│   ├── error.rs            (KplrError type)
 │   ├── cli/
 │   │   ├── mod.rs
 │   │   └── commands/
@@ -66,7 +66,7 @@ keplr/
 
 ```toml
 [package]
-name = "keplr"
+name = "kplr"
 version = "0.1.0"
 edition = "2021"
 authors = ["Your Name <you@email.com>"]
@@ -75,7 +75,7 @@ license = "MIT"
 readme = "README.md"
 
 [[bin]]
-name = "keplr"
+name = "kplr"
 path = "src/main.rs"
 
 [dependencies]
@@ -143,7 +143,7 @@ strip = true
 // Entry point. Parses CLI args, dispatches to commands.
 
 use clap::Parser;
-use keplr::cli::Cli;
+use kplr::cli::Cli;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -151,7 +151,7 @@ async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::from_default_env()
-                .add_directive("keplr=info".parse()?)
+                .add_directive("kplr=info".parse()?)
         )
         .init();
 
@@ -169,7 +169,7 @@ async fn main() -> anyhow::Result<()> {
 use thiserror::Error;
 
 #[derive(Debug, Error)]
-pub enum KeplrError {
+pub enum KplrError {
     #[error("Crypto error: {0}")]
     Crypto(String),
 
@@ -204,7 +204,7 @@ pub enum KeplrError {
     Other(#[from] anyhow::Error),
 }
 
-pub type Result<T> = std::result::Result<T, KeplrError>;
+pub type Result<T> = std::result::Result<T, KplrError>;
 ```
 
 ### 3.3 `src/cli/mod.rs`
@@ -213,7 +213,7 @@ pub type Result<T> = std::result::Result<T, KeplrError>;
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(name = "keplr")]
+#[command(name = "kplr")]
 #[command(about = "Encrypted distributed backup", version)]
 pub struct Cli {
     #[command(subcommand)]
@@ -245,7 +245,7 @@ enum Commands {
 
     /// Recover a backed-up file
     Recover {
-        /// File ID from `keplr list`
+        /// File ID from `kplr list`
         file_id: String,
 
         /// Output path (default: original filename in current dir)
@@ -285,7 +285,7 @@ impl Cli {
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use rand::RngCore;
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 
 pub struct Cipher {
     key: [u8; 32],
@@ -305,11 +305,11 @@ impl Cipher {
 
         // Create cipher and encrypt
         let cipher = Aes256Gcm::new_from_slice(&self.key)
-            .map_err(|e| KeplrError::Crypto(format!("Cipher init failed: {}", e)))?;
+            .map_err(|e| KplrError::Crypto(format!("Cipher init failed: {}", e)))?;
 
         let ciphertext = cipher
             .encrypt(nonce, plaintext)
-            .map_err(|e| KeplrError::Crypto(format!("Encryption failed: {}", e)))?;
+            .map_err(|e| KplrError::Crypto(format!("Encryption failed: {}", e)))?;
 
         // Prepend nonce
         let mut result = Vec::with_capacity(12 + ciphertext.len());
@@ -322,18 +322,18 @@ impl Cipher {
     /// Decrypts data in format: nonce (12 bytes) || ciphertext || tag (16 bytes)
     pub fn decrypt(&self, data: &[u8]) -> Result<Vec<u8>> {
         if data.len() < 12 + 16 {
-            return Err(KeplrError::Crypto("Ciphertext too short".to_string()));
+            return Err(KplrError::Crypto("Ciphertext too short".to_string()));
         }
 
         let nonce = Nonce::from_slice(&data[..12]);
         let ciphertext = &data[12..];
 
         let cipher = Aes256Gcm::new_from_slice(&self.key)
-            .map_err(|e| KeplrError::Crypto(format!("Cipher init failed: {}", e)))?;
+            .map_err(|e| KplrError::Crypto(format!("Cipher init failed: {}", e)))?;
 
         cipher
             .decrypt(nonce, ciphertext)
-            .map_err(|e| KeplrError::Crypto(format!("Decryption failed: {}", e)))
+            .map_err(|e| KplrError::Crypto(format!("Decryption failed: {}", e)))
     }
 }
 
@@ -346,7 +346,7 @@ mod tests {
         let key = [42u8; 32];
         let cipher = Cipher::new(key);
 
-        let plaintext = b"Hello, keplr!";
+        let plaintext = b"Hello, kplr!";
         let ciphertext = cipher.encrypt(plaintext).unwrap();
         let decrypted = cipher.decrypt(&ciphertext).unwrap();
 
@@ -377,7 +377,7 @@ mod tests {
 
 use argon2::{Argon2, Algorithm, Version, Params};
 use rand::RngCore;
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 
 pub fn derive_key(passphrase: &str, salt: &[u8; 16]) -> Result<[u8; 32]> {
     let params = Params::new(
@@ -385,13 +385,13 @@ pub fn derive_key(passphrase: &str, salt: &[u8; 16]) -> Result<[u8; 32]> {
         3,      // Time cost: 3 iterations
         4,      // Parallelism: 4 threads
         Some(32) // Output length: 32 bytes
-    ).map_err(|e| KeplrError::Crypto(format!("Argon2 params: {}", e)))?;
+    ).map_err(|e| KplrError::Crypto(format!("Argon2 params: {}", e)))?;
 
     let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
 
     let mut key = [0u8; 32];
     argon2.hash_password_into(passphrase.as_bytes(), salt, &mut key)
-        .map_err(|e| KeplrError::Crypto(format!("KDF failed: {}", e)))?;
+        .map_err(|e| KplrError::Crypto(format!("KDF failed: {}", e)))?;
 
     Ok(key)
 }
@@ -431,7 +431,7 @@ mod tests {
 // Shamir's Secret Sharing using sharks crate.
 
 use sharks::{Sharks, Share};
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 
 pub struct Fragmenter {
     threshold: u8,
@@ -441,12 +441,12 @@ pub struct Fragmenter {
 impl Fragmenter {
     pub fn new(threshold: u8, total_shards: u8) -> Result<Self> {
         if threshold > total_shards {
-            return Err(KeplrError::Crypto(
+            return Err(KplrError::Crypto(
                 format!("Threshold {} > total {}", threshold, total_shards)
             ));
         }
         if threshold < 2 {
-            return Err(KeplrError::Crypto(
+            return Err(KplrError::Crypto(
                 "Threshold must be at least 2".to_string()
             ));
         }
@@ -465,7 +465,7 @@ impl Fragmenter {
 
     pub fn reconstruct(&self, fragments: &[Vec<u8>]) -> Result<Vec<u8>> {
         if fragments.len() < self.threshold as usize {
-            return Err(KeplrError::InsufficientFragments {
+            return Err(KplrError::InsufficientFragments {
                 have: fragments.len(),
                 need: self.threshold as usize,
             });
@@ -475,7 +475,7 @@ impl Fragmenter {
             .iter()
             .map(|f| {
                 Share::try_from(f.as_slice())
-                    .map_err(|e| KeplrError::Crypto(format!("Invalid share: {:?}", e)))
+                    .map_err(|e| KplrError::Crypto(format!("Invalid share: {:?}", e)))
             })
             .collect();
 
@@ -483,7 +483,7 @@ impl Fragmenter {
         let sharks = Sharks(self.threshold);
 
         sharks.recover(shares.iter())
-            .map_err(|e| KeplrError::Crypto(format!("Reconstruction failed: {:?}", e)))
+            .map_err(|e| KplrError::Crypto(format!("Reconstruction failed: {:?}", e)))
     }
 }
 
@@ -536,16 +536,16 @@ mod tests {
 ### 3.7 `src/crypto/compression.rs`
 
 ```rust
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 
 pub fn compress(data: &[u8]) -> Result<Vec<u8>> {
     zstd::encode_all(data, 3)
-        .map_err(|e| KeplrError::Crypto(format!("Compression failed: {}", e)))
+        .map_err(|e| KplrError::Crypto(format!("Compression failed: {}", e)))
 }
 
 pub fn decompress(data: &[u8]) -> Result<Vec<u8>> {
     zstd::decode_all(data)
-        .map_err(|e| KeplrError::Crypto(format!("Decompression failed: {}", e)))
+        .map_err(|e| KplrError::Crypto(format!("Decompression failed: {}", e)))
 }
 ```
 
@@ -568,7 +568,7 @@ pub fn hash(data: &[u8]) -> String {
 // SQLite manifest. Tracks all backed-up files, chunks, and fragments.
 
 use rusqlite::{Connection, params};
-use crate::error::{KeplrError, Result};
+use crate::error::{KplrError, Result};
 use crate::models::{FileEntry, Fragment};
 
 pub struct Manifest {
@@ -578,7 +578,7 @@ pub struct Manifest {
 impl Manifest {
     pub fn open(path: &std::path::Path) -> Result<Self> {
         let conn = Connection::open(path)
-            .map_err(|e| KeplrError::Storage(format!("Open DB: {}", e)))?;
+            .map_err(|e| KplrError::Storage(format!("Open DB: {}", e)))?;
 
         let manifest = Self { conn };
         manifest.init_schema()?;
@@ -613,7 +613,7 @@ impl Manifest {
             );
 
             CREATE INDEX IF NOT EXISTS idx_fragments_file_id ON fragments(file_id);
-        ").map_err(|e| KeplrError::Storage(format!("Schema init: {}", e)))?;
+        ").map_err(|e| KplrError::Storage(format!("Schema init: {}", e)))?;
 
         Ok(())
     }
@@ -632,7 +632,7 @@ impl Manifest {
                 &file.kdf_salt,
                 file.created_at.to_rfc3339(),
             ],
-        ).map_err(|e| KeplrError::Storage(format!("Insert file: {}", e)))?;
+        ).map_err(|e| KplrError::Storage(format!("Insert file: {}", e)))?;
         Ok(())
     }
 
@@ -649,7 +649,7 @@ impl Manifest {
                 fragment.fragment_size as i64,
                 &fragment.fragment_hash,
             ],
-        ).map_err(|e| KeplrError::Storage(format!("Insert fragment: {}", e)))?;
+        ).map_err(|e| KplrError::Storage(format!("Insert fragment: {}", e)))?;
         Ok(())
     }
 
@@ -742,7 +742,7 @@ let size = data.len() as u64;
 ```rust
 let metadata = std::fs::metadata(&path)?;
 if metadata.len() > 10_737_418_240 {  // 10 GB
-    return Err(KeplrError::FileTooLarge { 
+    return Err(KplrError::FileTooLarge { 
         size: metadata.len(), 
         max: 10_737_418_240 
     });
@@ -757,13 +757,13 @@ if metadata.len() > 10_737_418_240 {  // 10 GB
 When you start each module, use these prompts:
 
 **For crypto layer:**
-> "Implement the crypto module for keplr. Use aes-gcm for encryption, argon2 for KDF, sharks for Shamir's Secret Sharing, and zstd for compression. Follow the spec in PROJECT_SCAFFOLD.md. Include unit tests."
+> "Implement the crypto module for kplr. Use aes-gcm for encryption, argon2 for KDF, sharks for Shamir's Secret Sharing, and zstd for compression. Follow the spec in PROJECT_SCAFFOLD.md. Include unit tests."
 
 **For Google Drive:**
-> "Implement the GoogleDrive provider for keplr. Use the oauth2 crate for auth, reqwest for HTTP. Upload to appDataFolder. Implement the CloudProvider trait. Handle token refresh."
+> "Implement the GoogleDrive provider for kplr. Use the oauth2 crate for auth, reqwest for HTTP. Upload to appDataFolder. Implement the CloudProvider trait. Handle token refresh."
 
 **For CLI commands:**
-> "Implement the `shard` command for keplr. Take one or more file paths, support files up to 10GB by splitting them into sequential chunks of at most 1GB, compress each chunk with zstd, encrypt with AES-256-GCM, fragment each encrypted chunk with Shamir 4-of-8, upload one fragment per chunk to each of the 8 configured providers concurrently, and store chunk-aware metadata in SQLite manifest."
+> "Implement the `shard` command for kplr. Take one or more file paths, support files up to 10GB by splitting them into sequential chunks of at most 1GB, compress each chunk with zstd, encrypt with AES-256-GCM, fragment each encrypted chunk with Shamir 4-of-8, upload one fragment per chunk to each of the 8 configured providers concurrently, and store chunk-aware metadata in SQLite manifest."
 
 ---
 

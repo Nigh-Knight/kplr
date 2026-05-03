@@ -1,8 +1,8 @@
-# keplr v0.2.0 Backlog
+# kplr v0.2.0 Backlog
 Features deferred from earlier planning:
 
 Promoted to the v1 architecture spec:
-- Multi-file sharding via `keplr shard <file> [more_files...]`
+- Multi-file sharding via `kplr shard <file> [more_files...]`
 - Optional `--delete-after-upload` behavior on `shard`
 
 ## Integrate MEGAcmd as Managed Submodule
