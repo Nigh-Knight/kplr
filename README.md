@@ -29,7 +29,7 @@ Durable catalogs, file objects, policies, and operation records are intended to 
 The previous checkout is preserved at `/home/kepler/Projects/kplr-archive`, including its uncommitted changes. Do not clean, reset, delete, or modify that archive casually.
 
 This directory is a separate Git clone with the same origin:
-`https://github.com/Nigh-Knight/keplr.git`.
+`https://github.com/Nigh-Knight/kplr.git` (GitHub redirected the legacy `keplr.git` URL during the initial push).
 
 The rebuild uses an **orphan branch named `rebuild`**: a clean tracked tree with a new root commit. Legacy history remains available through `main` and the archived checkout. Because the histories are unrelated, eventual promotion to `main` needs a deliberate Git decision; do not force-push or casually merge unrelated histories. See the handoff.
 

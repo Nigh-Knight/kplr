@@ -12,7 +12,7 @@ Read README.md, PROJECT.md, ENGINEERING.md and PROVIDERS.md. These documents rec
 
 - Renamed `/home/kepler/Projects/kplr` to `/home/kepler/Projects/kplr-archive`.
 - Created a separate local clone at `/home/kepler/Projects/kplr` with `--no-hardlinks --no-checkout`, retaining committed history independently rather than using a shared Git worktree.
-- Set its origin to `https://github.com/Nigh-Knight/keplr.git` (same as legacy).
+- Initially set origin to the legacy `https://github.com/Nigh-Knight/keplr.git`; GitHub's successful push reported the repository moved to `https://github.com/Nigh-Knight/kplr.git`. Updated the fresh clone's origin to that canonical URL; archive remote unchanged.
 - Created orphan branch **rebuild**, deliberately empty of tracked legacy implementation.
 - Wrote only documentation; no Cargo scaffolding or application implementation.
 - Old checkout stays on main at **96c5b575d0b29058b940e1e431eb096c563a78df**. Legacy main remains in the new clone as historical reference.
