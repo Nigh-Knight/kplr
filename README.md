@@ -12,6 +12,7 @@ The immediate motivation is freeing space on an Android/Samsung phone without lo
 2. [Safety, architecture boundaries, and verification](docs/ENGINEERING.md)
 3. [Provider evidence and unresolved checks](docs/PROVIDERS.md)
 4. [Session handoff and legacy recovery inventory](docs/HANDOFF.md)
+5. [Conversation coverage audit, smaller issues, and decision provenance](docs/COVERAGE-AUDIT.md)
 
 ## Product shape
 

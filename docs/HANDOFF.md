@@ -6,7 +6,7 @@ The user plans to continue with a model they called "six Astra" in a fresh sessi
 
 They approved archiving the old `kplr` directory and reusing that path for the new project, retaining the same GitHub repository on a new rebuild branch rather than overwriting main.
 
-Read README.md, PROJECT.md, ENGINEERING.md and PROVIDERS.md. These documents record the new priorities and unresolved feasibility checks. Do not treat an old AGENTS.md as the replacement specification.
+Read README.md, PROJECT.md, ENGINEERING.md, PROVIDERS.md and COVERAGE-AUDIT.md (all except README under docs/). The audit adds smaller context, legacy continuity, deployment-command intent, a risk index and a distinction between user decisions and assistant proposals. These documents record the new priorities and unresolved feasibility checks. Do not treat an old AGENTS.md as the replacement specification.
 
 ## Filesystem and Git actions performed
 
@@ -17,7 +17,7 @@ Read README.md, PROJECT.md, ENGINEERING.md and PROVIDERS.md. These documents rec
 - Wrote only documentation; no Cargo scaffolding or application implementation.
 - Old checkout stays on main at **96c5b575d0b29058b940e1e431eb096c563a78df**. Legacy main remains in the new clone as historical reference.
 - New root history means eventual replacement of main requires a deliberate operation. One non-force option later is a reviewed tree-replacement commit on a branch descending from main, retaining old main history. Do not force-push main or merge unrelated histories without explicit approval.
-- Commit/push results are reported in the final session reply and verifiable with git log/status/remote refs. Do not infer a successful push from this document alone.
+- Initial documentation was committed and pushed as c6bdb46; canonical GitHub URL correction was committed and pushed as 83a48a3. Subsequent audit commits are discoverable with git log. Always verify current git status and remote refs rather than infer later push success from this document.
 
 ## Archive contents and dirty worktree
 
