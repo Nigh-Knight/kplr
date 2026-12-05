@@ -1,32 +1,53 @@
 # Rebuild delivery checklist
 
-Status is evidence, not aspiration. Started from clean `231366f` on `rebuild`.
+Status is evidence, not aspiration. This branch is a locally tested first release, not a live-provider or deployed-service certification.
 
 ## Delivery gates
 
-- [x] Read all six handoff documents; fetch and verify branch; preserve archive and personal state.
-- [ ] Reproducible Rust workspace, pinned Nix/dev tools, isolated namespaces.
-- [x] Shared Core: encrypted catalog, authenticated chunk encryption, integrity, 2+1 Reed–Solomon and single-copy policy, exact-byte recovery (synthetic tests; 32 MiB file cap).
-- [ ] Object-store boundary: conditional catalog updates, loopback test service, supported remote protocol with meaningful errors.
-- [x] Core durable rotation scheduler/executor: copy, verify, publish, retire; interruption/retry tests. Native/browser execution surfaces in progress.
-- [ ] Core health, bounded redacted events, diagnostic export, independent catalog recovery copy.
-- [ ] Native CLI and integrated TUI: library/providers/jobs/health/logs, search, keyboard navigation, recovery.
-- [ ] Static mobile PWA using real Rust Core/WASM: connection, upload, browse, recovery, policies, health/jobs, offline/reconnect.
-- [ ] Temporary export boundary without changing canonical content; live service qualification separately labeled.
-- [ ] Legacy synthetic compatibility checks and explicit non-destructive recovery instructions.
-- [ ] Formatting, build, clippy, core/integration/browser/TUI tests; actual launch and responsive review.
-- [ ] Independent safety review, fresh-start documentation, commit and fast-forward push.
+- [x] Read all six handoff documents; verify `rebuild`; preserve archive and personal state.
+- [x] Reproducible Rust workspace, pinned Nix/dev tools, isolated namespaces.
+- [x] Shared Core: encrypted catalog, authenticated chunks, integrity, 2+1 Reed–Solomon and single-copy policy, exact-byte recovery (32 MiB file cap).
+- [x] Object-store boundary: conditional catalog updates, loopback test service, bounded native/browser HTTP and S3/SigV4 paths with meaningful redacted errors.
+- [x] Core durable rotation scheduler/executor: copy, readback verify, publish, independent catalog backup before retirement, crash/retry/conflict handling; native/browser foreground execution surfaces.
+- [x] Core health, bounded redacted events, diagnostic export, independent catalog recovery copy.
+- [x] Native CLI and integrated TUI: library/providers/jobs/health/logs, filtering, keyboard navigation, recovery, narrow-layout fallback, Kitty feature detection.
+- [x] Static mobile PWA using real Rust Core/WASM: connection, upload, browse, recovery, policy controls, health/jobs, offline/reconnect, secret-safe shell caching.
+- [x] Temporary export boundary preserves canonical content and requires explicit consent; live sharing service qualification remains separate.
+- [x] Legacy synthetic compatibility checks and explicit non-destructive recovery instructions.
+- [x] Formatting, locked builds, clippy, Core/transport/CLI/legacy/browser/TUI tests, actual launch and responsive review.
+- [ ] Independent paid safety review. Two review attempts stopped before findings because the configured model route returned insufficient credit; no signoff is claimed.
+- [ ] Live provider qualification, browser-origin CORS qualification, and Cloudflare Pages deployment. These require credentials/account/project approval.
+
+## Verified locally
+
+- `cargo test --workspace --locked`: Core 11 integration tests, transport 17, CLI unit/component and binary tests, plus all workspace tests passed.
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`: passed.
+- `cargo fmt --all -- --check` and `git diff --check`: passed.
+- `python3 crates/kplr-cli/tests/terminal_smoke.py target/debug/kplr`: standard fallback and simulated Kitty detection passed, including navigation, resize, alternate-screen restoration, and terminal cleanup.
+- `cargo test --locked --manifest-path crates/kplr-legacy/Cargo.toml`: 1 library, 2 CLI, 15 integration tests passed.
+- `nix develop --command bash scripts/build-web.sh`: release WASM link and 11-asset bundle allowlist/credential-pattern check passed.
+- `node web/safety.test.mjs`: passed.
+- `nix develop --command npx playwright test`: one real browser scenario passed against the actual Rust loopback dev service, covering PWA ↔ CLI shared catalog, exact recovery, rotation, catalog backup, missing-piece degraded evidence, widths 320/390/768/1440, axe checks, offline/reconnect, and shell-only cache assertions.
+- `nix build --no-link`: passed for the native package.
+
+All test data used disposable temporary directories or synthetic fixtures. No personal catalog, private file listing, provider secret, account mutation, live upload, deployment, or paid resource was used.
 
 ## Approval-dependent, not silently complete
 
-- Live provider accounts, credentials, test uploads and actual Pages-origin CORS.
-- Deployment/project creation, billable resources, account settings.
-- Always-on executor hosting. Local `run`/`watch` executor works only while running.
-- Legacy personal-data inspection/recovery/migration and retiring any old copy.
-- External temporary-sharing provider conformance and recipient preview verification.
+- Live provider accounts, credentials, test uploads, deletion/rotation tests, actual Pages-origin CORS, and authenticated S3/R2 conformance.
+- Cloudflare project selection/deployment/account settings/billing.
+- Always-on rotation execution. The native `run`/`run --watch` and PWA foreground pass work only while a client executor is active.
+- Legacy personal-data inspection/recovery/migration and any retirement of old copies.
+- External temporary-sharing API upload, expiration, deletion, and recipient preview verification. `storage.to` remains a candidate, not a cleared dependency; no Wormhole API is assumed.
+- Real phone memory/performance and physical-device installation.
 
-## Working record
+## Known product limits
 
-Initial subagents failed authentication without changes. Explicit `llamport/codex/gpt-6-astra` route worked; use it for every spawn, never change user model pin. No existing secrets, installed CLI, or personal catalog opened. No remote mutations performed.
-
-Core + transport native tests pass (11 Core tests, 17 transport tests). Core WASM compile and clippy pass. Nix shell evaluated/built successfully (Rust 1.100.1, wasm-bindgen 0.2.130, Chromium 158). Temporary-sharing boundary tested; no production sharing service enabled. Independent core reviewer hit 402 insufficient credit after baseline reproduction, before findings; review is incomplete and will not be retried under another model. CLI/PWA/legacy implementation agents still running in isolated worktrees.
+- Whole-file Core/WASM API is capped at 32 MiB; large-file streaming/range workflows are not implemented.
+- Development providers simulate four failure domains on one disk and are not archival redundancy.
+- The current remote catalog primary/recovery policy only accepts dev or Cloudflare R2 endpoint shapes; other S3-compatible endpoints are blob-only until conditional CAS semantics are qualified.
+- No automatic local source deletion; no recipient-facing viewer; no secret persistence in browser storage; no full-library offline mirror.
+- No provider capacity discovery/OAuth refresh, registered module heartbeats, policy-driven recurring expiry rules, or orphan-object cleanup. Failed uploads/CAS conflicts may leave unreferenced objects, intentionally retained rather than risking deletion. Rotation jobs execute automatically when due under `run --watch`, but users currently schedule them explicitly.
+- Native upload currently exposes confidentiality/redundancy flags; importance/replaceability/placement control is available in Core/PWA, not all CLI/TUI actions. TUI upload and provider-editing forms are not implemented; use CLI upload and explicitly selected configuration/reconnect.
+- Catalog logs are bounded at 200 events; files and jobs are capped at 10,000 each and catalog size at 8 MiB. There is no job-history pruning UI yet. Primary catalog absence/recovery requires stopping other executors and verifying the restored snapshot; no rollback/fork detection against a malicious provider is claimed.
+- The current declared Rust minimum is 1.88 to match the highest locked dependency requirements; the pinned Nix development toolchain is newer.
