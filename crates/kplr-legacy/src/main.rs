@@ -38,20 +38,30 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, &'static str>
     Ok(Args {
         manifest: manifest.ok_or("--manifest is required")?.into(),
         fragments: fragments.ok_or("--fragments is required")?.into(),
-        file_id: file_id.ok_or("--file-id is required")?.into_string().map_err(|_| "invalid file ID")?,
+        file_id: file_id
+            .ok_or("--file-id is required")?
+            .into_string()
+            .map_err(|_| "invalid file ID")?,
         output: output.ok_or("--output is required")?.into(),
     })
 }
 
 fn read_passphrase(reader: impl Read) -> Result<Zeroizing<Vec<u8>>, &'static str> {
     let mut bytes = Zeroizing::new(Vec::new());
-    reader.take((MAX_PASSPHRASE_BYTES + 3) as u64)
-        .read_to_end(&mut bytes).map_err(|_| "could not read passphrase from stdin")?;
+    reader
+        .take((MAX_PASSPHRASE_BYTES + 3) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "could not read passphrase from stdin")?;
     if bytes.last() == Some(&b'\n') {
         bytes.pop();
-        if bytes.last() == Some(&b'\r') { bytes.pop(); }
+        if bytes.last() == Some(&b'\r') {
+            bytes.pop();
+        }
     }
-    if bytes.is_empty() || bytes.len() > MAX_PASSPHRASE_BYTES || std::str::from_utf8(&bytes).is_err() {
+    if bytes.is_empty()
+        || bytes.len() > MAX_PASSPHRASE_BYTES
+        || std::str::from_utf8(&bytes).is_err()
+    {
         return Err("passphrase must be nonempty UTF-8 and at most 4096 bytes");
     }
     Ok(bytes)
@@ -65,8 +75,14 @@ fn run() -> Result<(), String> {
     }
     let args = parse(args)?;
     let passphrase = read_passphrase(std::io::stdin().lock())?;
-    let report = recover(&args.manifest, &args.fragments, &args.file_id, &passphrase, &args.output)
-        .map_err(|e| e.to_string())?;
+    let report = recover(
+        &args.manifest,
+        &args.fragments,
+        &args.file_id,
+        &passphrase,
+        &args.output,
+    )
+    .map_err(|e| e.to_string())?;
     println!("Recovered {} bytes in {} chunks; size and SHA-256 verified. Existing inputs were not changed.", report.bytes, report.chunks);
     Ok(())
 }
@@ -87,12 +103,20 @@ mod tests {
 
     #[test]
     fn stdin_is_bounded_and_only_removes_one_line_ending() {
-        assert_eq!(&*read_passphrase(&b" spaced secret \r\n"[..]).unwrap(), b" spaced secret ");
+        assert_eq!(
+            &*read_passphrase(&b" spaced secret \r\n"[..]).unwrap(),
+            b" spaced secret "
+        );
         assert_eq!(&*read_passphrase(&b"secret\n\n"[..]).unwrap(), b"secret\n");
         assert!(read_passphrase(&b"\n"[..]).is_err());
         assert!(read_passphrase(&b"\xff"[..]).is_err());
         assert!(read_passphrase(std::io::repeat(b'x')).is_err());
-        assert_eq!(read_passphrase(&vec![b'x'; MAX_PASSPHRASE_BYTES][..]).unwrap().len(), MAX_PASSPHRASE_BYTES);
+        assert_eq!(
+            read_passphrase(&vec![b'x'; MAX_PASSPHRASE_BYTES][..])
+                .unwrap()
+                .len(),
+            MAX_PASSPHRASE_BYTES
+        );
     }
 
     #[test]

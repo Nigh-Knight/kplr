@@ -1,8 +1,17 @@
-use crate::{Error, Result, MAX_CHUNKS, MAX_ENCRYPTED_BYTES, MAX_FILE_BYTES, MAX_FRAGMENTS, MAX_FRAGMENT_BYTES, MAX_SHARD_WORK_BYTES};
+use crate::{
+    Error, Result, MAX_CHUNKS, MAX_ENCRYPTED_BYTES, MAX_FILE_BYTES, MAX_FRAGMENTS,
+    MAX_FRAGMENT_BYTES, MAX_SHARD_WORK_BYTES,
+};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use rusqlite::{limits::Limit, Connection, OpenFlags, Row};
 use rustix::fs::{open, Mode, OFlags};
-use std::{collections::{BTreeMap, BTreeSet}, fs::File, io::Read, os::unix::ffi::OsStrExt, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::File,
+    io::Read,
+    os::unix::ffi::OsStrExt,
+    path::Path,
+};
 
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -57,8 +66,11 @@ pub(crate) fn load(path: &Path, id: &str) -> Result<Record> {
     if salt_text.len() != 24 {
         return Err(Error::Manifest);
     }
-    let salt: [u8; 16] = STANDARD.decode(salt_text).map_err(|_| Error::Manifest)?
-        .try_into().map_err(|_| Error::Manifest)?;
+    let salt: [u8; 16] = STANDARD
+        .decode(salt_text)
+        .map_err(|_| Error::Manifest)?
+        .try_into()
+        .map_err(|_| Error::Manifest)?;
     if rows.next()?.is_some() {
         return Err(Error::Manifest);
     }
@@ -78,8 +90,11 @@ pub(crate) fn load(path: &Path, id: &str) -> Result<Record> {
                 _ => return Err(Error::Manifest),
             };
             let chunk = Chunk {
-                scheme, k: number(row, 2)?, n: number(row, 3)?,
-                shard_size: number(row, 4)?, encrypted_len: number(row, 5)?,
+                scheme,
+                k: number(row, 2)?,
+                n: number(row, 3)?,
+                shard_size: number(row, 4)?,
+                encrypted_len: number(row, 5)?,
                 fragments: Vec::new(),
             };
             validate_threshold(chunk.k, chunk.n)?;
@@ -89,7 +104,9 @@ pub(crate) fn load(path: &Path, id: &str) -> Result<Record> {
         }
     }
     let has_index: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('fragments') WHERE name='chunk_index')", [], |row| row.get(0),
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('fragments') WHERE name='chunk_index')",
+        [],
+        |row| row.get(0),
     )?;
     let query = if has_index {
         "SELECT id, chunk_index, fragment_index, fragment_size, fragment_hash FROM fragments WHERE file_id=?1 LIMIT 8193"
@@ -113,11 +130,17 @@ pub(crate) fn load(path: &Path, id: &str) -> Result<Record> {
         }
         // No row for this chunk means the original whole-payload Shamir format.
         let chunk = chunks.entry(index).or_insert_with(|| Chunk {
-            scheme: Scheme::Shamir, k, n, shard_size: 0, encrypted_len: 0,
+            scheme: Scheme::Shamir,
+            k,
+            n,
+            shard_size: 0,
+            encrypted_len: 0,
             fragments: Vec::new(),
         });
         let fragment = Fragment {
-            id: fragment_id, index: number(row, 2)?, size: number(row, 3)?,
+            id: fragment_id,
+            index: number(row, 2)?,
+            size: number(row, 3)?,
             hash: hash(row.get(4)?)?,
         };
         if fragment.index >= chunk.n || chunk.fragments.iter().any(|f| f.index == fragment.index) {
@@ -138,7 +161,12 @@ pub(crate) fn load(path: &Path, id: &str) -> Result<Record> {
         validate_chunk(chunk)?;
         chunk.fragments.sort_by_key(|f| f.index);
     }
-    Ok(Record { size, hash: file_hash, salt, chunks: chunks.into_values().collect() })
+    Ok(Record {
+        size,
+        hash: file_hash,
+        salt,
+        chunks: chunks.into_values().collect(),
+    })
 }
 
 fn validate_chunk(chunk: &Chunk) -> Result<()> {
@@ -151,7 +179,8 @@ fn validate_chunk(chunk: &Chunk) -> Result<()> {
     }
     let work = match chunk.scheme {
         Scheme::Shamir => {
-            if size < 29 || (chunk.shard_size != 0 && chunk.shard_size != size)
+            if size < 29
+                || (chunk.shard_size != 0 && chunk.shard_size != size)
                 || (chunk.encrypted_len != 0 && chunk.encrypted_len != size - 1)
                 || ((chunk.shard_size == 0) != (chunk.encrypted_len == 0))
             {
@@ -161,14 +190,16 @@ fn validate_chunk(chunk: &Chunk) -> Result<()> {
             size.checked_mul(chunk.k).and_then(|v| v.checked_mul(3))
         }
         Scheme::ReedSolomon => {
-            if chunk.shard_size != size || !(28..=MAX_ENCRYPTED_BYTES).contains(&chunk.encrypted_len)
+            if chunk.shard_size != size
+                || !(28..=MAX_ENCRYPTED_BYTES).contains(&chunk.encrypted_len)
                 || chunk.encrypted_len.div_ceil(chunk.k) != size
             {
                 return Err(Error::Manifest);
             }
             size.checked_mul(chunk.n)
         }
-    }.ok_or(Error::Limit)?;
+    }
+    .ok_or(Error::Limit)?;
     if work > MAX_SHARD_WORK_BYTES {
         return Err(Error::Limit);
     }
@@ -193,19 +224,29 @@ fn hash(text: String) -> Result<[u8; 32]> {
 }
 
 fn is_uuid(text: &str) -> bool {
-    text.len() == 36 && text.bytes().enumerate().all(|(i, b)| {
-        if [8, 13, 18, 23].contains(&i) { b == b'-' }
-        else { b.is_ascii_digit() || (b'a'..=b'f').contains(&b) }
-    })
+    text.len() == 36
+        && text.bytes().enumerate().all(|(i, b)| {
+            if [8, 13, 18, 23].contains(&i) {
+                b == b'-'
+            } else {
+                b.is_ascii_digit() || (b'a'..=b'f').contains(&b)
+            }
+        })
 }
 
 fn table_exists(conn: &Connection, name: &str) -> Result<bool> {
-    Ok(conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name=?1)", [name], |r| r.get(0))?)
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name=?1)",
+        [name],
+        |r| r.get(0),
+    )?)
 }
 
 fn require_table(conn: &Connection, name: &str) -> Result<()> {
     let (kind, sql): (String, String) = conn.query_row(
-        "SELECT type, sql FROM sqlite_schema WHERE name=?1", [name], |r| Ok((r.get(0)?, r.get(1)?)),
+        "SELECT type, sql FROM sqlite_schema WHERE name=?1",
+        [name],
+        |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     if kind != "table" || !sql.to_ascii_uppercase().starts_with("CREATE TABLE ") {
         return Err(Error::Manifest);
@@ -214,12 +255,20 @@ fn require_table(conn: &Connection, name: &str) -> Result<()> {
 }
 
 fn open_readonly(path: &Path) -> Result<Connection> {
-    let fd = open(path, OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC, Mode::empty())
-        .map_err(|_| Error::Input)?;
+    let fd = open(
+        path,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(|_| Error::Input)?;
     let mut file = File::from(fd);
     let stat = file.metadata().map_err(|_| Error::Input)?;
-    if !stat.is_file() { return Err(Error::UnsafePath); }
-    if stat.len() > MAX_MANIFEST_BYTES { return Err(Error::Limit); }
+    if !stat.is_file() {
+        return Err(Error::UnsafePath);
+    }
+    if stat.len() > MAX_MANIFEST_BYTES {
+        return Err(Error::Limit);
+    }
     let mut header = [0; 100];
     file.read_exact(&mut header).map_err(|_| Error::Manifest)?;
     // immutable SQLite avoids journal/SHM creation, but is ONLY safe for a closed export.
@@ -244,13 +293,24 @@ fn open_readonly(path: &Path) -> Result<Connection> {
         write!(&mut uri, "%{b:02X}").map_err(|_| Error::Input)?;
     }
     uri.push_str("?mode=ro&immutable=1");
-    let conn = Connection::open_with_flags(uri, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NOFOLLOW)?;
+    let conn = Connection::open_with_flags(
+        uri,
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_URI
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
     conn.set_limit(Limit::SQLITE_LIMIT_LENGTH, 64 * 1024);
     conn.set_limit(Limit::SQLITE_LIMIT_SQL_LENGTH, 64 * 1024);
     conn.set_limit(Limit::SQLITE_LIMIT_COLUMN, 64);
     conn.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0);
     let mut calls = 0usize;
-    conn.progress_handler(1000, Some(move || { calls += 1; calls > 100_000 }));
+    conn.progress_handler(
+        1000,
+        Some(move || {
+            calls += 1;
+            calls > 100_000
+        }),
+    );
     conn.execute_batch("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; PRAGMA cache_size=-2048; PRAGMA temp_store=MEMORY;")?;
     Ok(conn)
 }

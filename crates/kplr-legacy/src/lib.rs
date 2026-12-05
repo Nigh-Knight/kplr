@@ -263,11 +263,17 @@ mod tests {
     fn decompression_is_bounded_and_rejects_trailing_data() {
         let data = zstd::encode_all(&vec![42; 65536][..], 3).unwrap();
         let mut out = Vec::new();
-        assert!(matches!(decompress_into(&data, &mut out, 100), Err(Error::Limit)));
+        assert!(matches!(
+            decompress_into(&data, &mut out, 100),
+            Err(Error::Limit)
+        ));
         assert!(out.len() <= 100);
         let mut trailing = data.clone();
         trailing.push(0);
-        assert!(matches!(decompress_into(&trailing, &mut Vec::new(), 65536), Err(Error::Compression)));
+        assert!(matches!(
+            decompress_into(&trailing, &mut Vec::new(), 65536),
+            Err(Error::Compression)
+        ));
         let mut concatenated = data.clone();
         concatenated.extend(&data);
         assert!(decompress_into(&concatenated, &mut Vec::new(), 131072).is_err());
