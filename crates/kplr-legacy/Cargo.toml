@@ -1,0 +1,31 @@
+[package]
+name = "kplr-legacy"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.85"
+description = "Isolated, non-destructive offline legacy recovery"
+
+# Deliberately independent of the rebuild workspace and its lockfile.
+[workspace]
+
+[[bin]]
+name = "kplr-legacy-recover"
+path = "src/main.rs"
+
+[dependencies]
+aes-gcm = { version = "=0.10.3", features = ["zeroize"] }
+argon2 = { version = "=0.5.3", features = ["zeroize"] }
+base64 = "=0.22.1"
+hex = "=0.4.3"
+reed-solomon-erasure = "=6.0.0"
+rusqlite = { version = "=0.31.0", features = ["bundled", "limits", "hooks"] }
+rustix = { version = "=1.1.6", features = ["fs"] }
+sha2 = "=0.10.9"
+sharks = "=0.5.0"
+thiserror = "=2.0.17"
+zeroize = "=1.8.2"
+zstd = "=0.13.3"
+
+[dev-dependencies]
+tempfile = "=3.27.0"
