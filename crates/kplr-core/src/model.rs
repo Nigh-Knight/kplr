@@ -1,0 +1,150 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Confidentiality {
+    Encrypted,
+    Plain,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Redundancy {
+    Single,
+    Resilient,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Importance {
+    Ordinary,
+    Important,
+    Unique,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Policy {
+    pub confidentiality: Confidentiality,
+    pub redundancy: Redundancy,
+    pub placement: Vec<String>,
+    pub importance: Importance,
+    pub replaceable: bool,
+}
+impl Default for Policy {
+    fn default() -> Self {
+        Self {
+            confidentiality: Confidentiality::Encrypted,
+            redundancy: Redundancy::Resilient,
+            placement: vec![],
+            importance: Importance::Important,
+            replaceable: false,
+        }
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Catalog {
+    pub version: u32,
+    pub revision: u64,
+    pub files: Vec<FileRecord>,
+    pub jobs: Vec<Job>,
+    pub events: Vec<Event>,
+    pub recovery_copy_at_ms: Option<u64>,
+}
+impl Default for Catalog {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            revision: 0,
+            files: vec![],
+            jobs: vec![],
+            events: vec![],
+            recovery_copy_at_ms: None,
+        }
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FileRecord {
+    pub id: String,
+    pub name: String,
+    pub size: u64,
+    pub created_at_ms: u64,
+    pub policy: Policy,
+    pub chunks: Vec<Chunk>,
+    pub sha256: String,
+    pub verified_at_ms: Option<u64>,
+    pub health: String,
+}
+impl FileRecord {
+    pub fn provider_ids(&self) -> Vec<String> {
+        let mut ids: Vec<_> = self
+            .chunks
+            .iter()
+            .flat_map(|c| c.shards.iter().map(|s| s.provider.clone()))
+            .collect();
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Chunk {
+    pub index: u32,
+    pub plaintext_len: usize,
+    pub encoded_len: usize,
+    pub shards: Vec<Shard>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Shard {
+    pub index: usize,
+    pub provider: String,
+    pub key: String,
+    pub sha256: String,
+    pub len: usize,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Verification {
+    pub file_id: String,
+    pub checked_at_ms: u64,
+    pub recoverable: bool,
+    pub available: usize,
+    pub expected: usize,
+    pub detail: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum JobState {
+    Pending,
+    Copied,
+    Verified,
+    Published,
+    Complete,
+    Failed,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Job {
+    pub id: String,
+    pub file_id: String,
+    pub source: String,
+    pub destination: String,
+    pub state: JobState,
+    pub not_before_ms: u64,
+    pub updated_at_ms: u64,
+    pub attempts: u32,
+    pub last_error: Option<String>,
+    pub retire_source: bool,
+    pub moves: Vec<ShardMove>,
+    pub resume_state: Option<JobState>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ShardMove {
+    pub chunk: usize,
+    pub shard: usize,
+    pub old_key: String,
+    pub new_key: String,
+    pub sha256: String,
+    pub len: usize,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Event {
+    pub at_ms: u64,
+    pub level: String,
+    pub code: String,
+    pub subject: Option<String>,
+}
