@@ -158,7 +158,13 @@ impl Engine {
             let pieces = encode(&payload, &policy.redundancy)?;
             let mut shards = vec![];
             for (i, piece) in pieces.into_iter().enumerate() {
-                let key = format!("objects/{id}/{index}/{i}");
+                let key = self
+                    .store(&placements[i])?
+                    .allocate_key(&format!("objects/{id}/{index}/{i}"))
+                    .await?;
+                if !safe_object_key(&key) {
+                    return Err(Error::Integrity);
+                }
                 let digest = hash(&piece);
                 let len = piece.len();
                 self.put_verified(&placements[i], &key, piece, &digest)
@@ -432,7 +438,10 @@ impl Engine {
                     chunk: ci,
                     shard: si,
                     old_key: shard.key.clone(),
-                    new_key: format!("objects/{id}/{ci}/{si}"),
+                    new_key: self
+                        .store(destination)?
+                        .allocate_key(&format!("objects/{id}/{ci}/{si}"))
+                        .await?,
                     sha256: shard.sha256.clone(),
                     len: shard.len,
                 });

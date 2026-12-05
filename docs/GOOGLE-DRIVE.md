@@ -1,0 +1,35 @@
+# Google Drive connection — active implementation
+
+User selected Google Drive as the first real PWA source. This is an implementation/evidence record, **not a claim that Google Drive is connected or live-verified**.
+
+## Delivery increments
+
+1. [x] Core can reserve provider-native object IDs before upload and before durable rotation scheduling. Default local/S3 paths are unchanged. IDs survive retry/restart; unsafe returned keys are rejected. Workspace tests and strict clippy pass.
+2. [ ] Bounded native/browser Drive adapter with fixed Google origins, redacted errors, scoped kplr objects, stable IDs and fail-closed conditional updates.
+3. [ ] PWA Google authorization, connection qualification, create/open library, recovery-kit reconnect and token-expiry handling.
+4. [ ] Actual account-backed disposable readback/conflict tests and real browser-origin checks with user approval.
+
+## Evidence and decisions
+
+- Google Identity Services token model supports user-initiated browser authorization and direct REST/CORS requests without a backend refresh-token store. Use `drive.file`, not broad access to the user's whole Drive. App registration/client ID and consent are required; no existing personal secrets are reused.
+- A connection authorizes access to app-created/explicitly selected files. It does not automatically import the old kplr catalog or browse the user's entire Drive.
+- Drive v3's current File API does not expose the ETag used by Core's compare-and-swap contract. A read-version-then-unconditional-write sequence is **not** atomic and will not be substituted.
+- Drive v2 exposes File ETags; a narrowly isolated v2 conditional media-update path is the candidate, with v3 used where appropriate. Third-party reports are evidence to investigate, not authenticated verification of this implementation. A stale-write rejection/readback qualification test on a fresh disposable object is required before enabling a Drive primary; no unconditional fallback.
+- Provider-generated IDs must be reserved before creating blobs and written into rotation checkpoints. Drive permits duplicate names; a name search must not be treated as an atomic create-if-absent primitive.
+- Single Google Drive storage is single-copy storage. Multiple folders in one account do not establish independent failure domains; do not manufacture resilience from labels.
+- Tokens stay in memory for browser sessions, are not recovery-kit credentials, and expire. Reconnect must obtain a fresh token and validate the same stored library. Vault key recovery is separate from Google sign-in.
+
+## Sources inspected
+
+- Token model: https://developers.google.com/identity/oauth2/web/guides/use-token-model
+- Scopes: https://developers.google.com/workspace/drive/api/guides/api-specific-auth
+- Upload semantics: https://developers.google.com/workspace/drive/api/guides/manage-uploads
+- Drive v2 update: https://developers.google.com/workspace/drive/api/reference/rest/v2/files/update
+- Drive v2 insert: https://developers.google.com/workspace/drive/api/reference/rest/v2/files/insert
+- ID reservation: https://developers.google.com/workspace/drive/api/reference/rest/v2/files/generateIds
+- v3 concurrency concern (secondary report, not authoritative guarantee): https://stackoverflow.com/questions/79865579/is-raceless-optimistic-concurrency-possible-in-google-drive-v3-interface
+- Prior narrowly scoped v2 conditional path with reported live tests (secondary): https://github.com/openclaw/gogcli/pull/929
+
+## Approval boundaries
+
+No OAuth client/project created, no account consent, no credentials inspected, no live uploads/deletions, no deployment. Public documentation requests only. A UI connection check that creates/modifies a disposable object must explain that mutation and require explicit user action. A mock proves request/error behavior, not Google's server guarantees.

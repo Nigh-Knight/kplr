@@ -17,9 +17,28 @@ struct Memory {
     offline: Cell<bool>,
     unavailable_once: Cell<bool>,
     catalog_swap_after_reads: RefCell<Option<(usize, Vec<u8>)>>,
+    allocate_ids: Cell<bool>,
+    invalid_allocation: Cell<bool>,
+    allocated: RefCell<Vec<String>>,
+    allocation_suffix: RefCell<String>,
 }
 #[async_trait(?Send)]
 impl ObjectStore for Memory {
+    async fn allocate_key(&self, suggested: &str) -> Result<String> {
+        if self.invalid_allocation.get() {
+            return Ok("../unsafe".into());
+        }
+        if !self.allocate_ids.get() {
+            return Ok(suggested.into());
+        }
+        let key = format!(
+            "objects/native-{}-{}",
+            self.allocated.borrow().len(),
+            self.allocation_suffix.borrow()
+        );
+        self.allocated.borrow_mut().push(key.clone());
+        Ok(key)
+    }
     async fn get(&self, key: &str) -> Result<StoredObject> {
         if self.offline.get() {
             return Err(Error::Unauthorized);
@@ -95,7 +114,13 @@ impl ObjectStore for Memory {
     }
 }
 fn fixture() -> (Engine, Vec<Rc<Memory>>, [u8; 32]) {
-    let stores: Vec<_> = (0..4).map(|_| Rc::new(Memory::default())).collect();
+    let stores: Vec<_> = (0..4)
+        .map(|i| {
+            let store = Rc::new(Memory::default());
+            *store.allocation_suffix.borrow_mut() = format!("p{i}");
+            store
+        })
+        .collect();
     let key = generate_key();
     let engine = engine_with(&stores, key);
     (engine, stores, key)
@@ -149,6 +174,40 @@ fn encrypted_multichunk_missing_corrupt_exact_recovery_and_health() {
         s[1].objects.borrow_mut().remove(&second.key);
         assert!(e.download(&id).await.is_err());
         assert!(!e.verify(&id).await.unwrap().recoverable);
+    });
+}
+#[test]
+fn provider_native_keys_are_persisted_and_rotation_does_not_reallocate_on_retry() {
+    block_on(async {
+        let (e, stores, key) = fixture();
+        for store in &stores {
+            store.allocate_ids.set(true);
+        }
+        e.initialize().await.unwrap();
+        let id = e
+            .upload("ids".into(), b"bytes", Policy::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            e.snapshot().await.unwrap().files[0].chunks[0].shards[0].key,
+            "objects/native-0-p0"
+        );
+        let job = e.schedule_rotation(&id, "p3", 0, false).await.unwrap();
+        assert_eq!(stores[3].allocated.borrow().len(), 1);
+        stores[3].fail_put.set(true);
+        e.run_jobs(0).await.unwrap();
+        e.retry_job(&job).await.unwrap();
+        for _ in 0..4 {
+            engine_with(&stores, key).run_jobs(0).await.unwrap();
+        }
+        assert_eq!(stores[3].allocated.borrow().len(), 1);
+        assert_eq!(e.download(&id).await.unwrap(), b"bytes");
+        stores[0].invalid_allocation.set(true);
+        assert!(matches!(
+            e.upload("unsafe".into(), b"x", Policy::default()).await,
+            Err(Error::Integrity)
+        ));
+        assert_eq!(e.snapshot().await.unwrap().files.len(), 1);
     });
 }
 #[test]

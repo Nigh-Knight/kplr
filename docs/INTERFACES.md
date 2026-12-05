@@ -13,6 +13,7 @@ This is a build contract, not a claim of completeness. Paths owned by concurrent
 ## Core public API (names fixed)
 
 `pub use` all types from crate root. Async trait `#[async_trait(?Send)] pub trait ObjectStore`:
+- `async fn allocate_key(&self, suggested: &str) -> Result<String>` defaults to the suggested key. ID-based providers reserve a stable key before upload or durable job creation; reservation must not replace/delete objects. Returned object keys must pass Core validation. Rotation retries reuse the recorded key, never allocate again.
 - `async fn get(&self, key: &str) -> Result<StoredObject>`
 - `async fn put(&self, key: &str, bytes: Vec<u8>, condition: PutCondition) -> Result<String>` returns opaque ETag
 - `async fn delete(&self, key: &str) -> Result<()>`
