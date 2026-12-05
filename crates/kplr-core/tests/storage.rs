@@ -320,6 +320,55 @@ fn recovery_copy_is_explicit_and_diagnostics_exclude_secrets_and_names() {
     });
 }
 #[test]
+fn sharing_is_explicit_and_canonical_bytes_and_catalog_never_change() {
+    struct External {
+        received: RefCell<Vec<u8>>,
+    }
+    #[async_trait(?Send)]
+    impl SharingProvider for External {
+        async fn export(&self, _name: &str, bytes: &[u8], _seconds: u32) -> Result<ShareReceipt> {
+            *self.received.borrow_mut() = bytes.to_vec();
+            Ok(ShareReceipt {
+                provider: "test-external".into(),
+                url: "https://share.invalid/synthetic".into(),
+                expires_at_ms: now_ms() + 60000,
+                preview_verified: false,
+            })
+        }
+    }
+    block_on(async {
+        let (e, s, _) = fixture();
+        e.initialize().await.unwrap();
+        let id = e
+            .upload("export.bin".into(), b"synthetic export", Policy::default())
+            .await
+            .unwrap();
+        let before = s
+            .iter()
+            .map(|s| s.objects.borrow().clone())
+            .collect::<Vec<_>>();
+        let provider = External {
+            received: RefCell::new(vec![]),
+        };
+        assert!(e.share(&id, &provider, 3600, false).await.is_err());
+        assert!(provider.received.borrow().is_empty());
+        assert!(
+            !e.share(&id, &provider, 3600, true)
+                .await
+                .unwrap()
+                .preview_verified
+        );
+        assert_eq!(*provider.received.borrow(), b"synthetic export");
+        assert_eq!(
+            before,
+            s.iter()
+                .map(|s| s.objects.borrow().clone())
+                .collect::<Vec<_>>()
+        );
+    });
+}
+
+#[test]
 fn unauthorized_is_not_a_green_provider_check() {
     block_on(async {
         let (e, s, _) = fixture();

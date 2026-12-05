@@ -2,11 +2,13 @@
 mod crypto;
 mod engine;
 mod model;
+mod sharing;
 mod store;
 
 pub use crypto::{generate_key, hex_key, parse_key};
 pub use engine::Engine;
 pub use model::*;
+pub use sharing::*;
 pub use store::*;
 
 pub const CHUNK_BYTES: usize = 1024 * 1024;
