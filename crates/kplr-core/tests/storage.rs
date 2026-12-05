@@ -15,6 +15,7 @@ struct Memory {
     conflict_catalog: Cell<bool>,
     fail_delete_after: Cell<Option<usize>>,
     offline: Cell<bool>,
+    unavailable_once: Cell<bool>,
 }
 #[async_trait(?Send)]
 impl ObjectStore for Memory {
@@ -37,6 +38,9 @@ impl ObjectStore for Memory {
         }
         if self.fail_put.replace(false) {
             return Err(Error::Quota);
+        }
+        if self.unavailable_once.replace(false) {
+            return Err(Error::Unavailable);
         }
         if key == "catalog.enc" && self.conflict_catalog.replace(false) {
             return Err(Error::Conflict);
@@ -319,6 +323,25 @@ fn recovery_copy_is_explicit_and_diagnostics_exclude_secrets_and_names() {
         assert_eq!(e.download(&id).await.unwrap(), b"PRIVATE CONTENT");
     });
 }
+#[test]
+fn transient_jobs_retry_automatically_only_after_durable_backoff() {
+    block_on(async {
+        let (e, s, _) = fixture();
+        e.initialize().await.unwrap();
+        let id = e
+            .upload("retry-clock".into(), b"retry", Policy::default())
+            .await
+            .unwrap();
+        e.schedule_rotation(&id, "p3", 0, false).await.unwrap();
+        s[3].unavailable_once.set(true);
+        assert_eq!(e.run_jobs(0).await.unwrap(), 0);
+        let due = e.snapshot().await.unwrap().jobs[0].next_retry_ms.unwrap();
+        assert_eq!(e.run_jobs(due - 1).await.unwrap(), 0);
+        assert_eq!(e.run_jobs(due).await.unwrap(), 1);
+        assert_eq!(e.snapshot().await.unwrap().jobs[0].state, JobState::Copied);
+    });
+}
+
 #[test]
 fn sharing_is_explicit_and_canonical_bytes_and_catalog_never_change() {
     struct External {

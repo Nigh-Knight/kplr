@@ -131,6 +131,8 @@ pub struct Job {
     pub retire_source: bool,
     pub moves: Vec<ShardMove>,
     pub resume_state: Option<JobState>,
+    #[serde(default)]
+    pub next_retry_ms: Option<u64>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ShardMove {

@@ -391,11 +391,11 @@ impl Engine {
             .get(destination)
             .ok_or_else(|| Error::Invalid("destination provider is not connected".into()))?;
         let (mut cat, etag) = self.load().await?;
-        if cat
-            .jobs
-            .iter()
-            .any(|j| j.file_id == file_id && j.state != JobState::Complete)
-        {
+        if cat.jobs.iter().any(|j| {
+            j.file_id == file_id
+                && j.state != JobState::Complete
+                && !(j.state == JobState::Failed && j.resume_state.is_none())
+        }) {
             return Err(Error::Invalid(
                 "a rotation already exists for this file; finish or retry it first".into(),
             ));
@@ -456,6 +456,7 @@ impl Engine {
             retire_source,
             moves,
             resume_state: None,
+            next_retry_ms: None,
         });
         event(&mut cat, "info", "rotation_scheduled", Some(id.clone()));
         self.commit(cat, etag).await?;
@@ -476,11 +477,24 @@ impl Engine {
             .take()
             .ok_or_else(|| Error::Invalid("this recovered job cannot be replayed safely".into()))?;
         job.last_error = None;
+        job.next_retry_ms = None;
         job.updated_at_ms = now_ms();
         event(&mut cat, "info", "job_retry_requested", Some(job_id.into()));
         self.commit(cat, etag).await
     }
     pub async fn run_jobs(&self, now: u64) -> Result<usize> {
+        for job in self.snapshot().await?.jobs.iter().filter(|j| {
+            j.state == JobState::Failed
+                && j.resume_state.is_some()
+                && j.attempts < 12
+                && j.next_retry_ms.is_some_and(|due| due <= now)
+                && matches!(
+                    j.last_error.as_deref(),
+                    Some("unavailable" | "rate_limited")
+                )
+        }) {
+            self.retry_job(&job.id).await?;
+        }
         let jobs = self.snapshot().await?.jobs;
         let mut count = 0;
         for job in jobs.into_iter().filter(|j| {
@@ -504,6 +518,8 @@ impl Engine {
                     current.state = JobState::Failed;
                     current.attempts = current.attempts.saturating_add(1);
                     current.updated_at_ms = now_ms();
+                    current.next_retry_ms =
+                        Some(now.saturating_add(1_000 * 2u64.pow(current.attempts.min(12))));
                     current.last_error = Some(safe_error(&error).into());
                     event(&mut cat, "error", "job_failed", Some(job.id));
                     self.commit(cat, etag).await?;
@@ -613,6 +629,7 @@ impl Engine {
         cat.jobs[index].state = next;
         cat.jobs[index].updated_at_ms = now_ms();
         cat.jobs[index].attempts = cat.jobs[index].attempts.saturating_add(1);
+        cat.jobs[index].next_retry_ms = None;
         event(&mut cat, "info", "job_transition", Some(job.id));
         self.commit(cat, etag).await
     }
