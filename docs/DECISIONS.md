@@ -1,0 +1,23 @@
+# Implementation decisions
+
+## 001 — Shared engine, not a central service
+
+Rust Core owns encryption, coding, manifests, catalog CAS, recovery, policy, and durable jobs. Native CLI and a WASM wrapper call the same engine. Minimal static HTML/CSS/JS owns browser interaction. A loopback HTTP object service exists **only for isolated development**. Production clients contact configured external object providers directly; no required laptop gateway.
+
+## 002 — Bounded first-release format
+
+Versioned encrypted JSON catalog; opaque randomly named objects; AES-256-GCM with a random 96-bit nonce per envelope and authenticated context; SHA-256 integrity. One MiB chunks, configurable single-copy or 2-data/1-parity Reed–Solomon. Separate confidentiality, redundancy, placement, importance and replaceability fields. Initial whole-file interface capped at 32 MiB to bound browser memory; large-video streaming is explicitly unfinished rather than pretending a 1 GiB mobile buffer is safe.
+
+Recovery uses a generated 256-bit vault key, not a weak passphrase. The user must save an independent recovery kit; no automatic source deletion exists. Keys/credentials live in browser memory only; native config explicitly supplied in an isolated path. No default access to legacy state.
+
+## 003 — Conditional remote state
+
+ObjectStore exposes GET and conditional PUT (create or exact ETag), plus DELETE. Catalog mutations use compare-and-swap; conflicts fail explicitly and preserve unreferenced uploaded objects rather than losing another writer's metadata. Published objects are immutable. Catalog copies on a separate backend are recovery evidence, not another writable primary. Multiple development provider folders are simulated domains, not independent durability.
+
+## 004 — Safe automation boundary
+
+A durable rotation state machine copies verified bytes to a new provider, verifies readback, CAS-publishes new placement, then optionally retires the old object. Each transition is replayable. Failed work retains source and diagnostics. Native one-shot and watch executors, plus foreground browser execution, use the same Core. Always-on infrastructure is approval-blocked; closed PWA scheduling is not promised.
+
+## 005 — Reversible design decisions
+
+Impeccable is installed and loaded. The user's detailed brief explicitly delegates routine decisions and says not to wait for supervision; product capture substitutes that brief for another interview. Operate/code-first surface, black OLED ground, blue-violet navigation and mint positive actions, amber uncertainty, system fonts, generic file icons. No imagery or paid image-generation call needed. Library comes first; health evidence is adjacent to actions, not an ornamental dashboard.

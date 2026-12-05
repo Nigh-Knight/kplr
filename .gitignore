@@ -1,0 +1,15 @@
+/target/
+/.dev/
+/web/pkg/
+/dist/
+/node_modules/
+/test-results/
+/playwright-report/
+/.impeccable/cache/
+/.impeccable/review/
+/.impeccable/mocks/
+/.impeccable/config.local.json
+/result
+*.log
+.env
+.env.*
