@@ -4,7 +4,10 @@
 #[cfg(target_arch = "wasm32")]
 mod browser;
 mod config;
+mod drive;
 mod signing;
+
+pub use drive::{DriveConfig, DriveStore};
 
 use async_trait::async_trait;
 use kplr_core::{Error, ObjectStore, PutCondition, Result, StoredObject};
@@ -53,19 +56,7 @@ pub struct HttpStore {
 impl HttpStore {
     pub fn new(config: &ProviderConfig) -> Result<Self> {
         let endpoint = config.validate()?;
-        let builder = Client::builder();
-        #[cfg(not(target_arch = "wasm32"))]
-        let builder = builder
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .referer(false)
-            .no_proxy()
-            .connect_timeout(Duration::from_secs(10))
-            .read_timeout(Duration::from_secs(30))
-            .timeout(REQUEST_TIMEOUT);
-        let client = builder
-            .build()
-            .map_err(|_| invalid("could not construct HTTP client"))?;
+        let client = bounded_client()?;
         let credentials = if config.kind == "s3" {
             Some(Credentials {
                 access: config
@@ -157,63 +148,83 @@ impl HttpStore {
     }
 
     async fn execute(&self, request: reqwest::Request) -> Result<WireResponse> {
-        #[cfg(target_arch = "wasm32")]
-        {
-            browser::execute(request).await
+        execute_bounded(&self.client, request).await
+    }
+}
+
+fn bounded_client() -> Result<Client> {
+    let builder = Client::builder();
+    #[cfg(not(target_arch = "wasm32"))]
+    let builder = builder
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .referer(false)
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(10))
+        .read_timeout(Duration::from_secs(30))
+        .timeout(REQUEST_TIMEOUT);
+    builder
+        .build()
+        .map_err(|_| invalid("could not construct HTTP client"))
+}
+
+async fn execute_bounded(client: &Client, request: reqwest::Request) -> Result<WireResponse> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = client;
+        browser::execute(request).await
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use futures_util::StreamExt;
+        let response = client
+            .execute(request)
+            .await
+            .map_err(|_| Error::Unavailable)?;
+        let status = response.status();
+        let headers = response.headers().clone();
+        // Refuse before reading either Location or the redirect body.
+        if status.is_redirection() {
+            return Err(invalid("object store redirects are forbidden"));
         }
-        #[cfg(not(target_arch = "wasm32"))]
+        let limit = if status.is_success() {
+            MAX_OBJECT_BYTES
+        } else {
+            MAX_ERROR_BYTES
+        };
+        if response
+            .content_length()
+            .is_some_and(|size| size > limit as u64)
         {
-            use futures_util::StreamExt;
-            let response = self
-                .client
-                .execute(request)
-                .await
-                .map_err(|_| Error::Unavailable)?;
-            let status = response.status();
-            let headers = response.headers().clone();
-            // Refuse before reading either Location or the redirect body.
-            if status.is_redirection() {
-                return Err(invalid("object store redirects are forbidden"));
-            }
-            let limit = if status.is_success() {
-                MAX_OBJECT_BYTES
+            return if status.is_success() {
+                Err(invalid("object exceeds transport size limit"))
             } else {
-                MAX_ERROR_BYTES
+                Err(map_status(status, &[]))
             };
-            if response
-                .content_length()
-                .is_some_and(|size| size > limit as u64)
-            {
+        }
+        let stream = response.bytes_stream();
+        futures_util::pin_mut!(stream);
+        let mut bytes = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            let chunk = match chunk {
+                Ok(chunk) => chunk,
+                Err(_) if !status.is_success() => return Err(map_status(status, &bytes)),
+                Err(_) => return Err(Error::Unavailable),
+            };
+            if chunk.len() > limit - bytes.len() {
                 return if status.is_success() {
                     Err(invalid("object exceeds transport size limit"))
                 } else {
-                    Err(map_status(status, &[]))
+                    Err(map_status(status, &bytes))
                 };
             }
-            let stream = response.bytes_stream();
-            futures_util::pin_mut!(stream);
-            let mut bytes = Vec::new();
-            while let Some(chunk) = stream.next().await {
-                let chunk = match chunk {
-                    Ok(chunk) => chunk,
-                    Err(_) if !status.is_success() => return Err(map_status(status, &bytes)),
-                    Err(_) => return Err(Error::Unavailable),
-                };
-                if chunk.len() > limit - bytes.len() {
-                    return if status.is_success() {
-                        Err(invalid("object exceeds transport size limit"))
-                    } else {
-                        Err(map_status(status, &bytes))
-                    };
-                }
-                bytes.extend_from_slice(&chunk);
-            }
-            Ok(WireResponse {
-                status,
-                headers,
-                bytes,
-            })
+            bytes.extend_from_slice(&chunk);
         }
+        Ok(WireResponse {
+            status,
+            headers,
+            bytes,
+        })
     }
 }
 

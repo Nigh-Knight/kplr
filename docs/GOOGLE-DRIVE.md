@@ -5,7 +5,7 @@ User selected Google Drive as the first real PWA source. This is an implementati
 ## Delivery increments
 
 1. [x] Core can reserve provider-native object IDs before upload and before durable rotation scheduling. Default local/S3 paths are unchanged. IDs survive retry/restart; unsafe returned keys are rejected. Workspace tests and strict clippy pass.
-2. [ ] Bounded native/browser Drive adapter with fixed Google origins, redacted errors, scoped kplr objects, stable IDs and fail-closed conditional updates.
+2. [x] Bounded native/browser Drive adapter with fixed Google origins, redacted errors, scoped kplr objects, stable IDs and fail-closed conditional updates. Eight new local HTTP tests pass, including actual Core multichunk upload/verify/reopen/recovery. Native and WASM-target strict clippy pass. This does not qualify Google live behavior.
 3. [ ] PWA Google authorization, connection qualification, create/open library, recovery-kit reconnect and token-expiry handling.
 4. [ ] Actual account-backed disposable readback/conflict tests and real browser-origin checks with user approval.
 
@@ -29,6 +29,12 @@ User selected Google Drive as the first real PWA source. This is an implementati
 - ID reservation: https://developers.google.com/workspace/drive/api/reference/rest/v2/files/generateIds
 - v3 concurrency concern (secondary report, not authoritative guarantee): https://stackoverflow.com/questions/79865579/is-raceless-optimistic-concurrency-possible-in-google-drive-v3-interface
 - Prior narrowly scoped v2 conditional path with reported live tests (secondary): https://github.com/openclaw/gogcli/pull/929
+
+## Adapter behavior now implemented
+
+`DriveConfig` contains only durable folder/catalog/recovery IDs; access tokens enter `DriveStore::new` separately and are not serializable config fields. A fixed Google API origin is used in production (the local override is test-only). Native and browser execution reuse the existing bounded/timeout/no-redirect transport. Metadata is validated against private kplr markers, expected role and parent before mutation. Reads compare metadata ETags around a conditional media read to reject torn versions. File-object writes are immutable; unconditional writes and catalog deletion are rejected.
+
+`qualify()` requires caller/user consent: it creates a fresh probe, verifies duplicate-ID rejection, updates with the current ETag, requires stale ETag rejection with 412 and exact unchanged readback, then deletes only that marked probe. A cleanup failure keeps the gate closed and reports a pending probe. In-session cancellation retains the probe ID for retry; closing the process/browser can leave that small orphan, which must be disclosed by the UI. A successful mock or another project's live report is not our account qualification.
 
 ## Approval boundaries
 
