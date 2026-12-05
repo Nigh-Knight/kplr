@@ -1,5 +1,11 @@
 # PWA surface
 
+## Active replacement direction
+
+The user rejected the initial minimalist look. `docs/UI-REDESIGN.md` is the authoritative material contract: sculpted graphite, brushed metal, inset portholes, actual Elementary GTK Dark X NG icons, tactile file records, lowercase kplr. Latest references/constraints override the historical contract below. Design seed `seed:52925f115ac773a9` was run; user-pinned direction overrides alternatives. Darkroom-sheet and boarding-pass challengers were declined as visual worlds; their useful disciplines are quiet text zones and stable state hierarchy, not their motifs. Neuropol X Regular fixed phrase artwork is used under desktop EULA 2.2; the font is not embedded. Dynamic type uses licensed self-hosted Rajdhani/Michroma.
+
+## Historical initial implementation (superseded visual direction)
+
 Mode: Operate. Target: `web/index.html`. A mobile-first file library backed by the shared Rust engine; this is an operating interface, not a marketing page or simulated desktop.
 
 ## Direction contract

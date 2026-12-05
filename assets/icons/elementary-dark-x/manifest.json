@@ -1,0 +1,580 @@
+{
+  "theme": "Elementary GTK Dark X NG",
+  "license_notice": "GPL-2.0; see AUTHORS and COPYING; do not relabel as MIT",
+  "origin": "User-supplied ElementaryGTKPack2 download",
+  "license_source": "https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt",
+  "entries": [
+    {
+      "role": "library",
+      "path": "places/32/folder.png",
+      "source_path": "places/32/folder.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 2012,
+      "sha256": "50c401059f3014c971acdf20753ce6fdf92b093bd18c51741acd9e61992c0ad7",
+      "modified": false
+    },
+    {
+      "role": "library",
+      "path": "places/48/folder.png",
+      "source_path": "places/48/folder.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 3145,
+      "sha256": "55831e786b327b1bf1d2718b508faca0d0ee343562d37cf136fb1c61f3e2b7c4",
+      "modified": false
+    },
+    {
+      "role": "library",
+      "path": "places/64/folder.png",
+      "source_path": "places/64/folder.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 4664,
+      "sha256": "b90895c19fdcb794f639be8e2847cc522595aa170fcfd5a5c55c8a06188f17ef",
+      "modified": false
+    },
+    {
+      "role": "connections",
+      "path": "places/32/network-workgroup.png",
+      "source_path": "places/32/network-workgroup.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 2391,
+      "sha256": "3e3c5c3985802ebf6deab6fb70ea29b6f9f8f7a822f09d9f421e724b78b240c8",
+      "modified": false
+    },
+    {
+      "role": "connections",
+      "path": "places/48/network-workgroup.png",
+      "source_path": "places/48/network-workgroup.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 3972,
+      "sha256": "f15e981d98849bf8032469d2bed533ff59cb720ee491d5ef834319567b38284a",
+      "modified": false
+    },
+    {
+      "role": "connections",
+      "path": "places/64/network-workgroup.png",
+      "source_path": "places/64/network-workgroup.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 6053,
+      "sha256": "20a1a465a430a21c7cdd4bb801e0e620fa49406e31bf74f246534fc6104216f0",
+      "modified": false
+    },
+    {
+      "role": "jobs",
+      "path": "actions/32/system-run.png",
+      "source_path": "actions/32/system-run.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 1211,
+      "sha256": "cca9d64cd15f73ffdc9016d0bdce615aeb3ac6b62ad9f6ad0b7af14791a20799",
+      "modified": false
+    },
+    {
+      "role": "jobs",
+      "path": "actions/48/system-run.png",
+      "source_path": "actions/48/system-run.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 1956,
+      "sha256": "7fa14b18a73bea80ce78d1dbe13f551deec6afdf55951ec4063ff0d628ece133",
+      "modified": false
+    },
+    {
+      "role": "jobs",
+      "path": "actions/64/system-run.png",
+      "source_path": "actions/64/system-run.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 2840,
+      "sha256": "df330865722cd03c2b344b05e0f514c8435644700713684ae9ddc2892e863586",
+      "modified": false
+    },
+    {
+      "role": "recovery",
+      "path": "actions/32/document-revert.png",
+      "source_path": "actions/32/document-revert.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 1104,
+      "sha256": "a33a36af1d7d7eb34f2607550415797a78eb966f4ec0abf0a5d87d96c3771fac",
+      "modified": false
+    },
+    {
+      "role": "recovery",
+      "path": "actions/48/document-revert.png",
+      "source_path": "actions/48/document-revert.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 1621,
+      "sha256": "4ec8ea24c3b0507bb136d115883c41320b934a3c99bc39288f7b82f1d4edb495",
+      "modified": false
+    },
+    {
+      "role": "recovery",
+      "path": "actions/64/document-revert.png",
+      "source_path": "actions/64/document-revert.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 2157,
+      "sha256": "4de0c1098b0f28cf3a9aacb2f54c2eb5dfc4db676c869ef1cc1f21dbe528bc74",
+      "modified": false
+    },
+    {
+      "role": "search",
+      "path": "actions/32/system-search.png",
+      "source_path": "actions/32/system-search.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 1143,
+      "sha256": "59049c22977467e7475d84887579f8cbba11d77d6ec3352d0c5b75a6916bb83e",
+      "modified": false
+    },
+    {
+      "role": "search",
+      "path": "actions/48/system-search.png",
+      "source_path": "actions/48/system-search.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 1951,
+      "sha256": "75754b50bf2e7b6f36de8e427c5985c190ce369385f29b79f044d821d17558dc",
+      "modified": false
+    },
+    {
+      "role": "search",
+      "path": "actions/64/system-search.png",
+      "source_path": "actions/64/system-search.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 2947,
+      "sha256": "62acd95f317052b74a4690306af55a83c360bce86611a40bf60af702528c4e16",
+      "modified": false
+    },
+    {
+      "role": "lock",
+      "path": "status/32/locked.png",
+      "source_path": "status/32/locked.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 1425,
+      "sha256": "e862c02745168ce7151c93ca4ead0a43acf2e80b457ea97fa1e76e1f9dbd2716",
+      "modified": false
+    },
+    {
+      "role": "lock",
+      "path": "status/48/locked.png",
+      "source_path": "status/48/locked.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 2387,
+      "sha256": "f4cf8621902b1097c7fe463bf14083b833d64f37b11ecb63bcd898c99a33f26d",
+      "modified": false
+    },
+    {
+      "role": "warning",
+      "path": "status/32/dialog-warning.png",
+      "source_path": "status/32/dialog-warning.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 1244,
+      "sha256": "7002e849ac5f3dfdd22532e630176d726f813300ab4e47788969f9dc15d222e8",
+      "modified": false
+    },
+    {
+      "role": "warning",
+      "path": "status/48/dialog-warning.png",
+      "source_path": "status/48/dialog-warning.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 1950,
+      "sha256": "3fb9d5de5f97b98712dddf1df206c35decfffe338335d2eec569a96b0f20cf65",
+      "modified": false
+    },
+    {
+      "role": "warning",
+      "path": "status/64/dialog-warning.png",
+      "source_path": "status/64/dialog-warning.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 2686,
+      "sha256": "3f095467e2d2485ae6a09ef977edb52338e3c9e976e0b95a5f86131de5fb874f",
+      "modified": false
+    },
+    {
+      "role": "error",
+      "path": "status/32/dialog-error.png",
+      "source_path": "status/32/dialog-error.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 1708,
+      "sha256": "b09b74698cc629671984db9318a06c9c814f4f892082bf79f7b0d997100547fd",
+      "modified": false
+    },
+    {
+      "role": "error",
+      "path": "status/48/dialog-error.png",
+      "source_path": "status/48/dialog-error.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 2644,
+      "sha256": "2ca2aaf50aa870263c68fba78e2a405e6934baf5a0230a8f0d4260318beb63f1",
+      "modified": false
+    },
+    {
+      "role": "error",
+      "path": "status/64/dialog-error.png",
+      "source_path": "status/64/dialog-error.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 3499,
+      "sha256": "e8930645a4817db3b2b0a56ce94ca47eb30c7de3e5af35aa47bb7d2916d95724",
+      "modified": false
+    },
+    {
+      "role": "information",
+      "path": "status/32/dialog-information.png",
+      "source_path": "status/32/dialog-information.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 2015,
+      "sha256": "c5ebcfa1f59ef689f5fb48ba6410d7f9e0f9367a1f5b1a7b57ed6d989f766947",
+      "modified": false
+    },
+    {
+      "role": "information",
+      "path": "status/48/dialog-information.png",
+      "source_path": "status/48/dialog-information.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 2972,
+      "sha256": "36254ba11aea010d86bd288593cb7dddc399f808dddecef3935362ed7398bc24",
+      "modified": false
+    },
+    {
+      "role": "information",
+      "path": "status/64/dialog-information.png",
+      "source_path": "status/64/dialog-information.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 4033,
+      "sha256": "bd67674bae313db41c74bb94d795c8623103c1fa17ca07b7970dc522e889b6dd",
+      "modified": false
+    },
+    {
+      "role": "refresh",
+      "path": "actions/32/view-refresh.png",
+      "source_path": "actions/32/view-refresh.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 1631,
+      "sha256": "290d182dd72b7e8430996762e526151d4669f4763e7aae34852d93e3beaa53f1",
+      "modified": false
+    },
+    {
+      "role": "refresh",
+      "path": "actions/48/view-refresh.png",
+      "source_path": "actions/48/view-refresh.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 2779,
+      "sha256": "afb917d7860d9cfe52d30eb30c281e4399196b6b12bd10cd0b95d4ac8bacb1bb",
+      "modified": false
+    },
+    {
+      "role": "add",
+      "path": "actions/32/list-add.png",
+      "source_path": "actions/32/list-add.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 650,
+      "sha256": "8a61eea0fcfc3b6561415562c0d9e60cd265778f5470570b987db908b56df803",
+      "modified": false
+    },
+    {
+      "role": "add",
+      "path": "actions/48/list-add.png",
+      "source_path": "actions/48/list-add.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 735,
+      "sha256": "553e57693f1908e4a3589d84d48a83b41476cd402160b7b21f47c6529313aa3b",
+      "modified": false
+    },
+    {
+      "role": "close",
+      "path": "actions/48/window-close.png",
+      "source_path": "actions/48/window-close.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 1752,
+      "sha256": "ee93d88396862c307b025e8c9fe351a9958cd8cf0d2ccd6a193371e5faa118a7",
+      "modified": false
+    },
+    {
+      "role": "next",
+      "path": "actions/32/go-next.png",
+      "source_path": "actions/32/go-next.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 936,
+      "sha256": "b8c548d0546f3629bbc25c3bcb88cca9301b0b9f25ad7a7fb3659af3cc33e81f",
+      "modified": false
+    },
+    {
+      "role": "next",
+      "path": "actions/48/go-next.png",
+      "source_path": "actions/48/go-next.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 1847,
+      "sha256": "cb3ea038d5af9339979e73e28aa05661b772348a4681b255af59bb7cb313da25",
+      "modified": false
+    },
+    {
+      "role": "back",
+      "path": "actions/32/go-previous.png",
+      "source_path": "actions/32/go-previous.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 905,
+      "sha256": "6c3e52904085cfd0050d13bb09f1b7e15e55613ec5d0da28abc04c763f4bc733",
+      "modified": false
+    },
+    {
+      "role": "back",
+      "path": "actions/48/go-previous.png",
+      "source_path": "actions/48/go-previous.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 1840,
+      "sha256": "9bf61a731becb5b1e2456c8c5277fd7ecacd879892d26ea01d7afd599f3d437d",
+      "modified": false
+    },
+    {
+      "role": "download",
+      "path": "actions/48/document-save.png",
+      "source_path": "actions/48/document-save.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 890,
+      "sha256": "67b1e555235d1edcb6a575d53644052e4601c153523ff4a22c6ea324e86fdc00",
+      "modified": false
+    },
+    {
+      "role": "upload",
+      "path": "actions/32/document-send.png",
+      "source_path": "actions/32/document-send.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 1334,
+      "sha256": "4ea132151e55993757e79d07295af6da9056f0af2b1676a2f6522d35c8ea3dbe",
+      "modified": false
+    },
+    {
+      "role": "upload",
+      "path": "actions/48/document-send.png",
+      "source_path": "actions/48/document-send.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 1818,
+      "sha256": "adeb31631ac69286da158dfb27ef98acfad2d7911e2ccd07e02b982f9428ee07",
+      "modified": false
+    },
+    {
+      "role": "file",
+      "path": "mimes/32/text-x-generic.png",
+      "source_path": "mimes/32/text-x-generic.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 629,
+      "sha256": "dbeab11a51c8d123952e01c3393f0f9b26cf6d864c39ed93e845bafa3dccb666",
+      "modified": false
+    },
+    {
+      "role": "file",
+      "path": "mimes/48/text-x-generic.png",
+      "source_path": "mimes/48/text-x-generic.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 831,
+      "sha256": "4fffc293fc345a7f5f8f5a8740734807d433ded2d300d296cb2b3b41cd4f5a27",
+      "modified": false
+    },
+    {
+      "role": "file",
+      "path": "mimes/64/text-x-generic.png",
+      "source_path": "mimes/64/text-x-generic.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 1050,
+      "sha256": "f675c8b7d10a94a6489d39515205b569525a6aea0181d44dcc2c0d8cf7c0de18",
+      "modified": false
+    },
+    {
+      "role": "image",
+      "path": "mimes/32/image-x-generic.png",
+      "source_path": "mimes/32/image-x-generic.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 839,
+      "sha256": "58f46cf30e6ae5931d2d57a2c0dfee978d154de55fc7ecdd653e89291fcfd165",
+      "modified": false
+    },
+    {
+      "role": "image",
+      "path": "mimes/48/image-x-generic.png",
+      "source_path": "mimes/48/image-x-generic.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 1372,
+      "sha256": "8b1cb5b2016773c7f5bf9810e26c21754cc467c7e512bd7dfe2f8299e9252309",
+      "modified": false
+    },
+    {
+      "role": "image",
+      "path": "mimes/64/image-x-generic.png",
+      "source_path": "mimes/64/image-x-generic.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 2832,
+      "sha256": "aef0ade368286f16efe45ee91b51f9997a18793a105f3a2983292d5f4e829090",
+      "modified": false
+    },
+    {
+      "role": "audio",
+      "path": "mimes/32/audio-x-generic.png",
+      "source_path": "mimes/32/audio-x-generic.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 1642,
+      "sha256": "ee6b699e30e1786830df7a6e936c516003bed7ad81e70967512bfafdcb72df59",
+      "modified": false
+    },
+    {
+      "role": "audio",
+      "path": "mimes/48/audio-x-generic.png",
+      "source_path": "mimes/48/audio-x-generic.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 2553,
+      "sha256": "a6db83611c96f1d03c477b8241e885bcd57d8a1ad43cfba4daa0ee6752f7f028",
+      "modified": false
+    },
+    {
+      "role": "audio",
+      "path": "mimes/64/audio-x-generic.png",
+      "source_path": "mimes/64/audio-x-generic.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 3625,
+      "sha256": "8ce1f917cebdc172a19d5d94c84a47e323c35cfe2ec2c2e20a76abb240bb04d6",
+      "modified": false
+    },
+    {
+      "role": "video",
+      "path": "mimes/32/video-x-generic.png",
+      "source_path": "mimes/32/video-x-generic.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 1828,
+      "sha256": "1f3c96ac7a81eef90d70bf6dc5078f8c317eba0f9ec8f1bd7feaacdbea828bba",
+      "modified": false
+    },
+    {
+      "role": "video",
+      "path": "mimes/48/video-x-generic.png",
+      "source_path": "mimes/48/video-x-generic.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 2415,
+      "sha256": "872d5da936b300d61f3958591cc57f929a29eea34f2c264c07063036a5a192c4",
+      "modified": false
+    },
+    {
+      "role": "video",
+      "path": "mimes/64/video-x-generic.png",
+      "source_path": "mimes/64/video-x-generic.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 3532,
+      "sha256": "79ce5ac463646eedb103c46c16dfc2533be8aa7adf1dbe95b004dcc8092368f3",
+      "modified": false
+    },
+    {
+      "role": "archive",
+      "path": "mimes/32/package-x-generic.png",
+      "source_path": "mimes/32/package-x-generic.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 737,
+      "sha256": "ea664ec377d013f073246cd459fe43d72d6e3b7e1e4833ac9cc854884d8f80bb",
+      "modified": false
+    },
+    {
+      "role": "archive",
+      "path": "mimes/48/package-x-generic.png",
+      "source_path": "mimes/48/package-x-generic.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 1057,
+      "sha256": "eed04a09c9ebdaaf7752ce72e77fd781941c305776081d9f5ce1212b81785e48",
+      "modified": false
+    },
+    {
+      "role": "archive",
+      "path": "mimes/64/package-x-generic.png",
+      "source_path": "mimes/64/package-x-generic.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 1345,
+      "sha256": "cb023b08de6bc706f7e60901dc0ab0e8e155a08a96071f98440c8cac11ad5f4c",
+      "modified": false
+    },
+    {
+      "role": "storage",
+      "path": "devices/32/drive-harddisk.png",
+      "source_path": "devices/32/drive-harddisk.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 1379,
+      "sha256": "00fbe2afc2516550045e3d78bf9e08a0815e93bfdc59e5fb9d18a77e892de99d",
+      "modified": false
+    },
+    {
+      "role": "storage",
+      "path": "devices/48/drive-harddisk.png",
+      "source_path": "devices/48/drive-harddisk.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 1901,
+      "sha256": "1df0b427fbd4efc59f31119ccce4f899bdf5deea665f24006cbed6e51de150f4",
+      "modified": false
+    },
+    {
+      "role": "storage",
+      "path": "devices/64/drive-harddisk.png",
+      "source_path": "devices/64/drive-harddisk.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 2764,
+      "sha256": "179ac13cbe1519dfa8b12c9285eae3909e7803f1a0c4b105f6d8f397a6f7a9f4",
+      "modified": false
+    }
+  ],
+  "missing_source_sizes": [
+    "status/64/locked.png",
+    "actions/64/view-refresh.png",
+    "actions/64/list-add.png",
+    "actions/32/window-close.png",
+    "actions/64/window-close.png",
+    "actions/64/go-next.png",
+    "actions/64/go-previous.png",
+    "actions/32/document-save.png",
+    "actions/64/document-save.png",
+    "actions/64/document-send.png"
+  ]
+}

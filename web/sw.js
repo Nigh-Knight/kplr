@@ -1,9 +1,9 @@
 // Only these application files may enter Cache Storage. Never cache a vault request.
-// Bump this release key whenever a deployed shell or WASM binary changes.
-const CACHE = 'kepler-shell-v1';
+// Build replaces this source template with a content-derived release key and exact asset list.
+const CACHE = 'kplr-shell-v2';
 const ASSETS = [
-  './index.html', './styles.css', './app.js', './safety.js', './manifest.webmanifest',
-  './icon.svg', './icons/ui.svg', './pkg/kplr_wasm.js', './pkg/kplr_wasm_bg.wasm'
+  './index.html', './styles.css', './app.js', './safety.js', './icon-map.js', './manifest.webmanifest',
+  './materials/app-192.png', './pkg/kplr_wasm.js', './pkg/kplr_wasm_bg.wasm'
 ];
 const ROOT = new URL('./', self.location.href);
 const ALLOWED = new Set(ASSETS.map((path) => new URL(path, ROOT).href));
@@ -14,7 +14,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)));
 });
 self.addEventListener('activate', (event) => {
-  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith('kepler-shell-') && key !== CACHE).map((key) => caches.delete(key)))));
+  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => (key.startsWith('kplr-shell-') || key.startsWith('kepler-shell-')) && key !== CACHE).map((key) => caches.delete(key)))));
 });
 self.addEventListener('fetch', (event) => {
   const request = event.request;

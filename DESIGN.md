@@ -1,80 +1,97 @@
 ---
 name: kplr
-description: Evidence-led storage management for mobile and terminal users
+description: A tactile personal archive in graphite, brushed metal and warm paper
 colors:
-  ground: "#000000"
-  surface: "#111315"
-  raised: "#191c20"
-  line: "#30353a"
-  text: "#f3f4f5"
-  muted: "#abb2b9"
-  rail: "#252142"
-  rail-selected: "#48406e"
-  mint: "#a7e8c5"
-  mint-ink: "#122b20"
-  amber: "#efc982"
-  red: "#f3a6a6"
-  focus: "#c0b3ff"
+  ground: "#24292b"
+  surface: "#30393b"
+  recess: "#1b2426"
+  line: "#596467"
+  text: "#e1ded3"
+  muted: "#bac4bf"
+  ink: "#202b2c"
+  metal: "#9da6a5"
+  gold: "#bc9c61"
+  amber: "#edc181"
+  red: "#f1b2a7"
+  teal: "#315c5a"
+  focus: "#a5e1d6"
 typography:
   body:
-    fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
-    fontSize: "16px"
-    lineHeight: 1.55
-  headline:
-    fontSize: "clamp(1.8rem, 3vw, 2.25rem)"
-    fontWeight: 700
-    lineHeight: 1.2
-    letterSpacing: "-0.035em"
+    fontFamily: "Rajdhani, sans-serif"
+    fontSize: "18px"
+    fontWeight: 500
+    lineHeight: 1.4
+  label:
+    fontFamily: "Rajdhani, sans-serif"
+    fontWeight: 600
+  technical-display:
+    fontFamily: "Michroma, sans-serif"
+    fontWeight: 400
 rounded:
-  control: "9px"
-  field: "7px"
+  fine: "3px"
+  field: "4px"
+  record: "5px"
+  plate: "6px"
+  button: "7px"
+  selected: "8px"
+  panel: "10px"
+  housing: "14px"
+  dock: "20px"
 components:
   button-primary:
-    backgroundColor: "{colors.mint}"
-    textColor: "{colors.mint-ink}"
-    rounded: "{rounded.control}"
-    padding: ".65rem 1rem"
+    backgroundColor: "{colors.teal}"
+    textColor: "{colors.text}"
+    rounded: "{rounded.button}"
+    height: "48px"
 ---
 
 # kplr design system
 
 ## Overview
 
-Friendly, restrained storage management, built around a familiar library rather than a novelty desktop or decorative dashboard. These are implementation choices within the user's delegated OLED-black, restrained-retro, elementary-XFCE-inspired brief, not a new brand direction awaiting approval. Source of truth: `web/styles.css`, `web/icons/ui.svg`, `docs/PWA-DESIGN.md`, and `crates/kplr-cli/TUI-DESIGN.md`.
+The user explicitly replaced the initial black-and-mint minimalism. The active world is a crafted early-2000s personal archive: a sculpted graphite housing, satin brushed plates, recessed physical controls and tactile file records. AFTER's material contrast/portholes, 2Advanced's hierarchy, z2rMC's texture ambition and two supplied metallic-menu/title-strip references informed the construction. Their copyrighted artwork is not redistributed. `docs/UI-REDESIGN.md` preserves the detailed direction and reference evidence.
 
-State and recovery evidence stay next to actions. Unknown is an honest state; successful upload is never framed as permission to delete an original. No personal imagery, thumbnails, or paid generated assets are used.
+The application is **kplr**, lowercase. Actual Core operations remain primary; visual depth never substitutes for evidence. This is an operating file manager, not a fake desktop, music player or science-fiction HUD.
 
 ## Colors
 
-True black is the main ground. Violet distinguishes navigation; mint identifies positive primary actions. Amber carries uncertainty/degradation; pale red carries failure. Status always includes words, not color alone. Body and secondary text passed the automated contrast checks in tested rendered views.
+Graphite replaces pure black. Pewter plates contrast with dark recesses, warm paper and muted gold. Deep teal selects/actions; amber marks uncertainty or degradation; pale red marks failure. Light text belongs on dark anodized material; dark ink belongs on light metal/paper. Do not use bright text over raw light brushing. Every status includes words and point-in-time evidence. No neon halo, rainbow chrome or decorative green health light.
 
 ## Typography
 
-System fonts reduce loading cost and feel at home on the user's device. Headings use modest negative tracking and balanced wrapping. Body copy is limited to 70ch where appropriate. Tabular sizes/counts use tabular numerals; monospace is reserved for diagnostics rather than decorative technical styling.
+Actual **Neuropol X Regular** supplies the lowercase kplr mark and five fixed section-title images. They are complete flattened PNG phrases rendered locally under the downloaded desktop EULA's finished-artwork permission; no Neuropol font software or reusable glyph library is embedded. Additional weights and arbitrary dynamic Neuropol text still need licensing. See `web/materials/README.txt`.
+
+Dynamic filenames, body and controls use self-hosted Rajdhani 500/600/700. Michroma is the fallback technical display face. Supporting font WOFF2 files preserve the original glyph set, with OFL notices and original TTF sources retained. No external font service. Base text 18px desktop, 17px mobile; body line-height 1.4. Buttons/filenames semibold or bold; paragraph text medium. Fixed titles retain semantic screen-reader text, and their image size scales with root font size.
 
 ## Layout
 
-A 216px desktop rail becomes 184px at 900px and bottom navigation at 680px. Main content is capped at 1280px. Small screens use 20px inline padding, reduced to 16px below 360px. The session bar wraps on very narrow screens instead of hiding actions. Tested widths: 320, 390, 768, 1440px. Library rows wrap status beneath the filename on mobile; details and upload use scrollable native dialogs.
+The sculpted 220px left housing becomes 190px below 900px and a four-destination bottom porthole dock below 680px. Desktop work area starts at 252px. Phone gutters 14px. The identity/session plate, section/action plate, labeled search assembly, evidence strip and file tray have distinct alignment/spacing. Search count is outside the input. Mobile actions have their own row below the title rather than squeezing it.
+
+File rows use 48px physical icons, wrapped names, protection metadata and an independent evidence column/line. Small screens move evidence under the filename. Long filenames wrap rather than overflow. Bottom padding/scroll padding keeps final records and focused controls reachable above the fixed dock. Verified layouts: 320, 390, 768, 1440px and 200% root text sizing at 390px.
 
 ## Elevation & Depth
 
-Mostly flat surfaces and one-pixel dividers. Dialogs use `0 18px 70px #000b` and a dark backdrop to establish protected focus. No decorative blur or gradients.
+One upper-left light source. Raised rims have a narrow upper reflection and downward contact shadow; wells have inset shadow and a restrained lower reflection. Housing is the strongest sculpted surface, controls next, records lower. Offset soft shadows only; no glow. The title plate uses a subtle square grid; the grid never spreads behind body text.
+
+`web/materials/` contains original deterministic directional brushing, dark anodization, graphite and paper fibers generated by `scripts/design-assets.py`. Dark metal is a separate authored tile, not a light tile hidden under a nearly opaque wash. Text stays legible over the material. No sampled user files or reference-site crops.
 
 ## Shapes
 
-Controls have 9px corners; fields 7px; dialog corners 15px desktop/13px mobile. Authored folder/document icons use a consistent stroke and restrained violet/mint fills. Listings do not expose file content for decoration.
+Curved outer housing, circular metal navigation rims, modestly squared record plates and inset inputs. The search well has a rounded magnifier end and a more squared text end. Do not add imitation sliders, cables, unrelated mascots or fasteners without structural purpose. Textures do not determine click targets; standard DOM buttons/links do.
 
 ## Components
 
-- Primary button: mint, dark text, explicit action label.
-- Navigation: icon plus text and a selected background, with `aria-current`.
-- File row: generic document icon, name, size/protection metadata, point-in-time health text.
-- Evidence notice: timestamped state and consequence, not a provider-ping success badge.
-- Dialog: accessible title, native focus containment, close control, visible progress/errors, opener-focus restoration.
-- Input: visible label, high-contrast border, themed caret/placeholder and focus ring.
-- Motion: one 180ms sheet entrance; disabled under reduced motion.
-- TUI: consistent five-tab navigation, contextual actions, explicit status, relationship links, narrow-terminal safeguards, feature-detected Kitty keys and standard fallback.
+- **Navigation:** real Elementary GTK Dark X NG folder/network/gears/recovery icons inside physical portholes; visible labels and `aria-current`. Stronger gold rim for current section.
+- **Library:** dark tray with sealed metal records for encrypted files, paper records for plain files. Padlock means confidentiality, not recoverability. File type only selects an icon, never policy. No content thumbnails.
+- **Degraded record:** amber wear/index edge, warning icon and explicit point-in-time wording. No implication that plaintext is damaged merely because redundancy is degraded.
+- **Connections:** distinct provider bays with storage artwork, actual role/domain information, unknown/stale evidence and linked files.
+- **Jobs:** work-order plates with durable Pending/Copied/Verified/Published/Complete steps; only actual state is highlighted. Failed jobs remain explicit and retryable when Core permits.
+- **Recovery:** separate kit, catalog, diagnostics and device sections; plaintext-secret warnings stay visible. Saving a kit remains user confirmation, not download-success fiction.
+- **Dialogs:** accessible native dialogs, title/close controls, visible errors, wrapped metadata, focus restoration and Escape. One 180ms tray entrance, disabled for reduced motion.
+- **Forms:** visible labels above fields, 48px controls, grouped policy choices, themed focus/caret/selection and honest disabled states.
 
 ## Do's and Don'ts
 
-Keep credentials in memory or explicitly selected private config, never web storage. Show staleness and simulated durability. Use textContent for user metadata. Preserve touch targets, keyboard navigation, reduced motion, and narrow layouts. Do not generate previews, hide recovery warnings, or invent green provider/backup claims. Do not call a generic offline shell an offline file library.
+Use the supplied full-color dimensional icons, never line-icon substitutes. Preserve GPL/OFL notices and source hashes. Keep references/licensed font files out of the public build. Never cache file content, private config or credentials. Keep all runtime art/fonts same-origin. The explicit build allowlist generates a content-versioned service-worker shell; changing artwork invalidates old shell assets.
+
+No pure-black minimalist fallback, glassmorphism, plastic gloss, neon, hidden health caveats or decorative noise covering everything. Living porthole scenes, broader handwritten-paper details and extra Neuropol weights are **not implemented**; do not claim otherwise. This iteration is a working material interface, not pixel-for-pixel equivalence with AFTER or a full independent design certification.

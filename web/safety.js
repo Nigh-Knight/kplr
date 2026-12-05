@@ -80,6 +80,16 @@ export function providerIds(file) {
   return Array.isArray(file.provider_ids) ? [...new Set(file.provider_ids.filter((id) => typeof id === 'string'))] : [];
 }
 
+// File-type artwork is metadata-only. It never selects privacy or importance.
+export function fileIcon(name) {
+  const extension = String(name).split('.').pop().toLowerCase();
+  if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'avif', 'svg'].includes(extension)) return 'image';
+  if (['mp4', 'mkv', 'mov', 'avi', 'webm'].includes(extension)) return 'video';
+  if (['mp3', 'flac', 'wav', 'ogg', 'm4a'].includes(extension)) return 'audio';
+  if (['zip', 'tar', 'gz', '7z', 'rar'].includes(extension)) return 'archive';
+  return 'file';
+}
+
 export function healthLabel(file, now = Date.now()) {
   if (file.health === 'unrecoverable') return 'Unrecoverable at last check';
   if (file.health === 'degraded') return 'Degraded at last check';

@@ -1,0 +1,25 @@
+// Selected original elementary artwork; GPL notices in icons/elementary/.
+export const ICONS = {
+  "library": "./icons/elementary/places/48/folder.png",
+  "connections": "./icons/elementary/places/48/network-workgroup.png",
+  "jobs": "./icons/elementary/actions/48/system-run.png",
+  "recovery": "./icons/elementary/actions/48/document-revert.png",
+  "search": "./icons/elementary/actions/48/system-search.png",
+  "lock": "./icons/elementary/status/48/locked.png",
+  "warning": "./icons/elementary/status/48/dialog-warning.png",
+  "error": "./icons/elementary/status/48/dialog-error.png",
+  "information": "./icons/elementary/status/48/dialog-information.png",
+  "refresh": "./icons/elementary/actions/48/view-refresh.png",
+  "add": "./icons/elementary/actions/48/list-add.png",
+  "close": "./icons/elementary/actions/48/window-close.png",
+  "next": "./icons/elementary/actions/48/go-next.png",
+  "back": "./icons/elementary/actions/48/go-previous.png",
+  "download": "./icons/elementary/actions/48/document-save.png",
+  "upload": "./icons/elementary/actions/48/document-send.png",
+  "file": "./icons/elementary/mimes/48/text-x-generic.png",
+  "image": "./icons/elementary/mimes/48/image-x-generic.png",
+  "audio": "./icons/elementary/mimes/48/audio-x-generic.png",
+  "video": "./icons/elementary/mimes/48/video-x-generic.png",
+  "archive": "./icons/elementary/mimes/48/package-x-generic.png",
+  "storage": "./icons/elementary/devices/48/drive-harddisk.png"
+};

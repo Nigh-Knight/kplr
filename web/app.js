@@ -1,4 +1,6 @@
-import { MAX_FILE_BYTES, UserError, safeFilename, validateConfig, devConfig, errorText, providerIds, healthLabel } from './safety.js';
+import { MAX_FILE_BYTES, UserError, safeFilename, validateConfig, devConfig, errorText, providerIds, healthLabel, fileIcon } from './safety.js';
+import { ICONS } from './icon-map.js';
+
 
 const $ = (id) => document.getElementById(id);
 const state = { runtime: null, vault: null, config: null, catalog: null, busy: false, refreshed: null, stale: false, kitExported: false, kitDownloaded: false, draft: null, kit: null, diagnostics: null, install: null, locking: false };
@@ -13,13 +15,13 @@ function el(tag, text, className) {
   return element;
 }
 function icon(name, className = '') {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('aria-hidden', 'true');
-  if (className) svg.setAttribute('class', className);
-  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  use.setAttribute('href', `./icons/ui.svg#${name}`);
-  svg.append(use);
-  return svg;
+  const image = document.createElement('img');
+  image.src = ICONS[name] || ICONS.file;
+  image.alt = '';
+  image.width = 48;
+  image.height = 48;
+  image.className = `object-icon ${className}`;
+  return image;
 }
 function action(text, handler, className = 'secondary') {
   const button = el('button', text, className);
@@ -31,6 +33,7 @@ function message(text, type = '') {
   $('notice').textContent = text;
   $('notice').className = `notice ${type}`;
   $('notice').hidden = false;
+  $('notice').dataset.route = location.hash;
 }
 function date(value) { return value ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Not recorded'; }
 function bytes(value) {
@@ -112,7 +115,9 @@ function route() {
     if (link.dataset.route === name) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
-  document.title = `Kepler · ${name === 'settings' ? 'Recovery' : name === 'providers' ? 'Connections' : name[0].toUpperCase() + name.slice(1)}`;
+  // Do not carry a completed upload's success banner into an unrelated screen.
+  if ($('notice').dataset.route !== location.hash && !$('notice').classList.contains('error')) $('notice').hidden = true;
+  document.title = `kplr · ${name === 'settings' ? 'Recovery' : name === 'providers' ? 'Connections' : name[0].toUpperCase() + name.slice(1)}`;
   $('main').focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
@@ -166,11 +171,19 @@ function renderLibrary() {
   if (!shown.length) return empty(list, 'No matching files', 'Try a different name, or clear the search to see everything.');
   list.replaceChildren();
   for (const file of shown) {
-    const row = action('', () => showFile(file.id), 'file-row');
+    const encrypted = file.policy.confidentiality === 'encrypted';
+    const worn = file.health === 'degraded' || file.health === 'unrecoverable';
+    const row = action('', () => showFile(file.id), `file-row ${encrypted ? 'sealed' : 'paper-record'} ${worn ? 'worn' : ''}`);
+    const object = el('span', null, 'file-object');
+    object.append(icon(fileIcon(file.name), 'file-symbol'));
+    if (encrypted) object.append(icon('lock', 'file-lock'));
     const summary = el('span', null, 'file-summary');
-    summary.append(el('span', file.name, 'file-name'), el('span', `${bytes(file.size)} · ${file.policy.confidentiality === 'encrypted' ? 'Encrypted' : 'Not encrypted'} · ${file.policy.redundancy === 'resilient' ? '2 + 1 resilient' : 'Single copy'}`, 'file-meta'));
+    summary.append(el('span', file.name, 'file-name'), el('span', `${bytes(file.size)} · ${encrypted ? 'Encrypted' : 'Not encrypted'} · ${file.policy.redundancy === 'resilient' ? '2 + 1 resilient' : 'Single copy'}`, 'file-meta'));
+    const evidence = el('span', null, 'file-evidence');
     const status = el('span', healthLabel(file), `status ${file.health === 'verified' && Date.now() - file.verified_at_ms <= 86400000 ? 'verified' : file.health === 'unrecoverable' ? 'unrecoverable' : ''}`);
-    row.append(icon('file', 'file-symbol'), summary, status);
+    if (worn) status.prepend(icon('warning', 'status-icon'));
+    evidence.append(status, el('span', file.verified_at_ms ? date(file.verified_at_ms) : 'No recovery check recorded', 'checked-at'));
+    row.append(object, summary, evidence, icon('next', 'file-next'));
     list.append(row);
   }
 }
@@ -182,7 +195,9 @@ function renderProviders() {
   for (const provider of state.config.providers) {
     const section = el('section', null, 'provider');
     const header = el('div', null, 'provider-header');
-    header.append(el('h2', provider.label), el('span', provider.kind === 'dev' ? 'Local · simulated durability' : 'Live verification pending', 'status'));
+    const name = el('h2', provider.label);
+    name.prepend(icon('storage'));
+    header.append(name, el('span', provider.kind === 'dev' ? 'Local · simulated durability' : 'Live verification pending', 'status'));
     const roles = [provider.id === state.config.primary ? 'Primary catalog' : '', provider.id === state.config.recovery ? 'Recovery copy' : ''].filter(Boolean);
     section.append(header, el('p', `${provider.kind === 'dev' ? 'Development object store' : 'S3-compatible'} · ${roles.join(' + ') || 'File storage'}`, 'muted'), el('p', `Failure domain: ${provider.failure_domain}. ${provider.kind === 'dev' ? 'A label simulates separation; these stores can share one disk.' : 'Independence is configured, not automatically proven.'}`, 'caption'));
     section.append(el('p', provider.id === state.config.primary && state.refreshed ? `Catalog last read ${date(state.refreshed)}${state.stale ? '; latest refresh failed' : ''}. File health requires separate readback.` : 'Reachability, authorization and capacity are not independently measured. Verify affected files for actual recovery evidence.', 'caption'));
@@ -205,7 +220,14 @@ function renderJobs() {
     const section = el('section', null, 'job');
     const header = el('div', null, 'job-header');
     header.append(action(currentFile(job.file_id)?.name || 'File details', () => showFile(job.file_id), 'text-link'), el('span', job.state === 'complete' ? 'Complete · recorded' : job.state, `status ${job.state === 'failed' ? 'failed' : ''}`));
-    section.append(header, el('p', `${providerName(job.source)} → ${providerName(job.destination)}`, 'muted'), el('p', `Due ${date(job.not_before_ms)} · Updated ${date(job.updated_at_ms)} · Attempts ${job.attempts}`, 'caption'), el('p', job.retire_source ? 'Retire the selected source only after verified destination and published placement.' : 'Keep source objects after the new placement is published.', 'caption'));
+    const phases = el('ol', null, 'job-phases');
+    const phaseNames = ['pending', 'copied', 'verified', 'published', 'complete'];
+    for (const phase of phaseNames) {
+      const step = el('li', phase[0].toUpperCase() + phase.slice(1));
+      if (phase === job.state) step.setAttribute('aria-current', 'step');
+      phases.append(step);
+    }
+    section.append(header, phases, el('p', `${providerName(job.source)} → ${providerName(job.destination)}`, 'muted'), el('p', `Due ${date(job.not_before_ms)} · Updated ${date(job.updated_at_ms)} · Attempts ${job.attempts}`, 'caption'), el('p', job.retire_source ? 'Retire the selected source only after verified destination and published placement.' : 'Keep source objects after the new placement is published.', 'caption'));
     if (job.next_retry_ms) section.append(el('p', `Next automatic retry is eligible ${date(job.next_retry_ms)}; an active executor is still required.`, 'caption'));
     if (job.last_error) section.append(el('p', 'The last attempt failed. Check provider access and file recovery before retrying. Redacted diagnostics contain the recorded error category.', 'warning-text'));
     if (job.state === 'failed') section.append(action('Retry job', () => run('Requeuing job…', async () => { requireSession(); await state.vault.retry_job(job.id); await refresh(); message('Retry queued. Run a pass to continue from the saved checkpoint.'); })));
@@ -403,7 +425,7 @@ function updateConnectionForm() {
   $('connect-dev').hidden = method !== 'dev';
   $('connect-s3').hidden = method !== 's3';
   $('vault-key').readOnly = create;
-  $('key-help').textContent = create ? 'A new cryptographic key is generated when you connect. Save the resulting recovery kit; Kepler cannot reset this key.' : 'Use the original key. A different key cannot open your library.';
+  $('key-help').textContent = create ? 'A new cryptographic key is generated when you connect. Save the resulting recovery kit; kplr cannot reset this key.' : 'Use the original key. A different key cannot open your library.';
   $('connect-submit').textContent = create ? 'Create library' : $('connect-intent').value === 'restore' ? 'Restore & open library' : 'Open library';
   updateSessionControls();
 }
@@ -550,7 +572,7 @@ $('connect-intent').addEventListener('change', updateConnectionForm);
 $('add-provider').addEventListener('click', () => { if (providerForms().length < 16) addProvider(); });
 $('export-kit').addEventListener('click', () => {
   if (!state.config) return;
-  downloadBlob(JSON.stringify(state.config, null, 2), 'kepler-recovery-kit.json', 'application/json');
+  downloadBlob(JSON.stringify(state.config, null, 2), 'kplr-recovery-kit.json', 'application/json');
   state.kitDownloaded = true;
   updateSessionControls();
   message('Recovery-kit download requested. It contains plaintext secrets. Confirm it saved, then keep it in an independent, trusted location.');
@@ -560,7 +582,7 @@ $('kit-confirm').addEventListener('change', () => {
   updateSessionControls();
 });
 const draftKit = action('Download attempted recovery kit', () => {
-  if (state.draft) downloadBlob(JSON.stringify(state.draft, null, 2), 'kepler-attempted-recovery-kit.json', 'application/json');
+  if (state.draft) downloadBlob(JSON.stringify(state.draft, null, 2), 'kplr-attempted-recovery-kit.json', 'application/json');
 });
 draftKit.id = 'draft-kit';
 draftKit.hidden = true;
@@ -583,7 +605,7 @@ $('diagnostics').addEventListener('click', () => run('Preparing redacted diagnos
   $('diagnostics-area').hidden = false;
 }));
 $('download-diagnostics').addEventListener('click', () => {
-  if (state.diagnostics) downloadBlob(state.diagnostics, 'kepler-diagnostics.json', 'application/json');
+  if (state.diagnostics) downloadBlob(state.diagnostics, 'kplr-diagnostics.json', 'application/json');
 });
 document.querySelectorAll('dialog').forEach((dialog) => {
   dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
@@ -610,7 +632,7 @@ $('install').addEventListener('click', async () => {
   state.install = null;
   $('install').hidden = true;
 });
-window.addEventListener('appinstalled', () => { $('install-status').textContent = 'Kepler is installed. Only the application shell is cached, never your files or credentials.'; });
+window.addEventListener('appinstalled', () => { $('install-status').textContent = 'kplr is installed. Only the application shell is cached, never your files or credentials.'; });
 
 addProvider();
 updateConnectionForm();

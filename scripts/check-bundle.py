@@ -2,15 +2,17 @@
 """Reject unexpected/private files, credentials, and missing static entrypoints."""
 from pathlib import Path
 import re
+import runpy
 
 root = Path(__file__).resolve().parents[1] / 'dist'
-allowed = {'index.html', 'app.js', 'safety.js', 'icons/ui.svg', 'styles.css', 'manifest.webmanifest', 'sw.js', 'icon.svg', '_headers', 'pkg/kplr_wasm.js', 'pkg/kplr_wasm_bg.wasm'}
+allowed = set(runpy.run_path(str(root.parent / 'scripts/public-assets.py'))['assets']())
+assert not any(p.is_symlink() for p in root.rglob('*')), 'Symlink in public bundle'
 files = {str(p.relative_to(root)) for p in root.rglob('*') if p.is_file()}
 assert files <= allowed, f'Unexpected bundle files: {files - allowed}'
 assert files == allowed, f'Incomplete build: {allowed - files}'
 patterns = [r'AKIA[A-Z0-9]{16}', r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----', r'/home/kepler/', r'(?i)(?:secret_key|access_key|session_token)\s*[:=]\s*[\"\'][A-Za-z0-9/+]{20,}[\"\']']
 for path in root.rglob('*'):
-    if not path.is_file() or path.suffix == '.wasm':
+    if not path.is_file() or path.suffix in {'.wasm', '.png', '.webp', '.woff2'}:
         continue
     text = path.read_text()
     for pattern in patterns:

@@ -28,7 +28,7 @@ See docs/PROJECT.md and docs/ENGINEERING.md for authoritative requirements. No e
 
 ## Brand Commitments
 
-Friendly, welcoming, modern, restrained retro influence; elementary XFCE dark icon feel. Truly black OLED background, readable hierarchy, thoughtful accents, no imitation desktop or wall of charts.
+The product is **kplr**, stylized lowercase, never “Kepler”; earlier spelling came from voice transcription. The user explicitly replaces the initial minimalist OLED-black direction: researched 2001–2007 vintage revival with brushed/anodized silver, deep charcoal (not pure black), physical portholes/inset plates, restrained warm amber/gold and deep teal, and tactile paper/metal file objects. AFTER (thinkingcorbin), early Flash agency interfaces, and z2rMC's texture craft are references, not assets to copy. Use actual supplied elementary XFCE dark artwork; selected variant Elementary GTK Dark X NG. Neuropol X is mandatory for logo/major headings (web license pending); Michroma/Orbitron are supporting display options. No generic line icons, neon HUD, glassmorphism, plastic iOS6, bubblegum Y2K or system-sans-led styling. See docs/UI-REDESIGN.md for the detailed direction; DESIGN.md still describes the prior built UI until replacement is implemented.
 
 ## Evidence on Hand
 
@@ -43,7 +43,7 @@ Requirements only at the start of this rebuild. No authenticated remote provider
 
 ## Accessibility & Inclusion
 
-Keyboard access, visible focus, readable contrast, touch targets, reduced motion, narrow layouts, no color-only status. System fonts and lightweight assets for low-powered mobile devices.
+Keyboard access, visible focus, readable contrast, touch targets, reduced motion, narrow layouts, no color-only status. Self-hosted licensed type and lightweight assets for low-powered mobile devices; visual character must not reduce legibility.
 
 ## Delegated assumptions
 

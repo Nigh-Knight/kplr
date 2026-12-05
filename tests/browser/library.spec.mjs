@@ -50,9 +50,13 @@ test.afterAll(async () => {
 
 test('real Core and loopback service: PWA, CLI, recovery, jobs, offline and mobile', async ({ page, context }, testInfo) => {
   const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
+  page.on('pageerror', error => { errors.push(error.message); console.log('Browser exception:', error.message); });
   page.on('dialog', dialog => dialog.accept());
   await page.goto('/');
+  await expect(page).toHaveTitle('kplr · Library');
+  const manifest = await (await page.request.get('/manifest.webmanifest')).json();
+  expect(manifest.name).toBe('kplr');
+  expect(manifest.short_name).toBe('kplr');
   await expect(page.locator('#build-error')).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Your library' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('desktop-welcome.png'), fullPage: true });
@@ -131,6 +135,21 @@ test('real Core and loopback service: PWA, CLI, recovery, jobs, offline and mobi
   await page.getByRole('button', { name: 'Close file details' }).click();
   await expect(page.locator('#file-list')).toContainText('Degraded');
 
+  // Real uploads exercise the distinct paper and sealed record treatments, not mocked rows.
+  for (const [name, plain] of [['field-notes.txt', true], ['synthetic-photo.jpg', false], ['a-long-synthetic-file-name-that-must-wrap-without-hiding-its-recovery-evidence.zip', false]]) {
+    await page.locator('#upload-open').click();
+    await page.locator('#upload-files').setInputFiles({ name, mimeType: 'application/octet-stream', buffer: source });
+    await page.locator('#confidentiality').selectOption(plain ? 'plain' : 'encrypted');
+    await page.locator('#upload-submit').click();
+    await expect(page.locator('#upload-dialog')).toBeHidden();
+    await idle(page);
+  }
+  await expect(page.locator('.paper-record')).toHaveCount(1);
+  await expect(page.locator('.sealed')).toHaveCount(3);
+  await page.locator('#search').fill('renamed');
+  await expect(page.locator('.file-row')).toHaveCount(1);
+  await page.locator('#search').fill('');
+  await expect(page.locator('.file-row')).toHaveCount(4);
   for (const width of [390, 320, 768, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(page.locator('#file-list')).toBeVisible();
@@ -140,6 +159,23 @@ test('real Core and loopback service: PWA, CLI, recovery, jobs, offline and mobi
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await checkA11y(page);
+  for (const [route, view] of [['Connections', 'providers'], ['Jobs', 'jobs'], ['Recovery', 'settings']]) {
+    await page.getByRole('link', { name: route, exact: true }).click();
+    await expect(page.locator(`#view-${view}`)).toBeVisible();
+    await checkA11y(page);
+    await page.screenshot({ path: testInfo.outputPath(`${view}-mobile.png`), fullPage: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  }
+  await page.getByRole('link', { name: 'Library', exact: true }).click();
+  await page.evaluate(() => { document.documentElement.style.fontSize = '34px'; });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: testInfo.outputPath('library-text-200.png'), fullPage: true });
+  await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openFile(page, 'field-notes.txt');
+  expect(await page.locator('#file-dialog').evaluate(el => getComputedStyle(el).animationName)).toBe('none');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#file-dialog')).toBeHidden();
   await context.setOffline(true);
   await expect(page.locator('#offline')).toBeVisible();
   await page.locator('#refresh').click();
@@ -159,6 +195,11 @@ test('real Core and loopback service: PWA, CLI, recovery, jobs, offline and mobi
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
   const cacheUrls = await page.evaluate(async () => (await Promise.all((await caches.keys()).map(async key => (await (await caches.open(key)).keys()).map(req => req.url)))).flat());
   expect(cacheUrls.every(url => !url.includes('/stores/') && !url.includes('client.json'))).toBeTruthy();
+  expect(cacheUrls.some(url => url.endsWith('/materials/wordmark.png'))).toBeTruthy();
+  expect(cacheUrls.some(url => url.endsWith('/fonts/Rajdhani-Medium.woff2'))).toBeTruthy();
+  expect(cacheUrls.some(url => url.endsWith('/icons/elementary/COPYING'))).toBeTruthy();
+  const brokenImages = await page.evaluate(() => [...document.images].filter(image => image.src && !image.complete || image.src && image.naturalWidth === 0).map(image => image.getAttribute('src')));
+  expect(brokenImages).toEqual([]);
   await context.setOffline(false);
   expect(errors).toEqual([]);
 });

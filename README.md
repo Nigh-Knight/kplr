@@ -9,7 +9,7 @@ This `rebuild` branch is a working first release for isolated development and se
 - `crates/kplr-core`: AES-256-GCM envelopes, SHA-256 integrity, 1 MiB chunks, resilient 2-data + 1-parity Reed–Solomon or single-copy policy, encrypted CAS catalog, recovery catalog copy, redacted diagnostics, and durable safe rotation with retry checkpoints.
 - `crates/kplr-transport`: bounded native HTTP and browser Fetch object stores, conditional writes, redirect rejection, no-store browser requests, S3 path-style SigV4, and explicit configuration validation. Cloudflare R2 is the currently qualified catalog CAS target by configuration policy; no live account test has been run.
 - `crates/kplr-cli`: one `kplr` binary with non-interactive commands, a five-view ratatui TUI, and an isolated loopback development object service.
-- `crates/kplr-wasm` + `web/`: a real WASM Core bridge and OLED-black responsive PWA with connection/recovery-kit flows, policy-controlled upload, metadata-first library browsing, exact recovery, verification, jobs, diagnostics, catalog backup/restore, offline shell, and reconnect states.
+- `crates/kplr-wasm` + `web/`: a real WASM Core bridge and tactile graphite/brushed-metal responsive PWA with connection/recovery-kit flows, policy-controlled upload, metadata-first library browsing, exact recovery, verification, jobs, diagnostics, catalog backup/restore, offline shell, and reconnect states.
 - `crates/kplr-legacy`: a separate, read-only synthetic-fixture recovery tool for documented legacy SQLite exports and locally prepared fragments. It never migrates, deletes, or opens personal state automatically.
 - `scripts/`: pinned-toolchain static build, strict bundle allowlist/secret-pattern check, loopback static preview server, and approval-gated Cloudflare Pages deployment script.
 
@@ -74,6 +74,7 @@ nix develop --command bash scripts/build-web.sh
 # Development-only Playwright/axe dependencies, locked; no browser download needed in Nix.
 npm ci --ignore-scripts
 node web/safety.test.mjs
+python3 scripts/test-public-assets.py
 nix develop --command npx playwright test
 
 # Reproducible native Nix package (no deployment)
@@ -91,6 +92,10 @@ bash scripts/deploy-pages.sh --approved-project YOUR_PROJECT_NAME
 ```
 
 The script refuses missing/invalid project approval, does not create a project or domain, and no deployment was performed during this rebuild. A Pages deployment still does not provide an always-on job executor. Browser-origin CORS and provider credentials must be qualified separately.
+
+## Interface assets
+
+The PWA is named **kplr**. Its material interface uses the supplied Elementary GTK Dark X NG icons, original brushed-metal/graphite/paper textures, genuine fixed Neuropol X Regular lettering, and self-hosted OFL supporting fonts. `assets/icons/elementary-dark-x/`, `web/fonts/`, and `web/materials/` retain provenance/license notices. Application MIT licensing does not relicense third-party artwork. No Neuropol font software is embedded; see [DESIGN.md](DESIGN.md) and [docs/UI-REDESIGN.md](docs/UI-REDESIGN.md).
 
 ## Important boundaries
 

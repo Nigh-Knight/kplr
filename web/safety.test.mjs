@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
-import { safeFilename, validateConfig, devConfig, errorText, providerIds, healthLabel, UserError } from './safety.js';
+import { safeFilename, validateConfig, devConfig, errorText, providerIds, healthLabel, fileIcon, UserError } from './safety.js';
 
+assert.equal(fileIcon('synthetic.JPG'), 'image');
+assert.equal(fileIcon('synthetic.mp4'), 'video');
+assert.equal(fileIcon('synthetic.zip'), 'archive');
+assert.equal(fileIcon('unknown'), 'file');
 const key = 'ab'.repeat(32);
 const config = devConfig('http://127.0.0.1:8787', key);
 assert.equal(config.providers.length, 4);
