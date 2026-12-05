@@ -18,6 +18,12 @@ ObjectStore exposes GET and conditional PUT (create or exact ETag), plus DELETE.
 
 A durable rotation state machine copies verified bytes to a new provider, verifies readback, CAS-publishes new placement, then optionally retires the old object. Each transition is replayable. Failed work retains source and diagnostics; already-retired source objects are idempotently treated as complete on retry, and a concurrent catalog change conflicts before retirement. Native one-shot and watch executors, plus foreground browser execution, use the same Core. Always-on infrastructure is approval-blocked; closed PWA scheduling is not promised.
 
+## 006 — One executable, scriptable CLI plus TUI
+
+Keep one `kplr` executable with explicit non-interactive subcommands and an explicit `kplr tui` mode. CLI commands remain first-class for fast checks, shell scripts, CI, scheduled execution and machine-readable output; users should not need to open the TUI to answer a one-file question. The TUI and CLI must call the same application operations and Core rules. Do not create a separate `kplr-tui` executable yet: it would duplicate configuration, versioning and behavior without adding value.
+
+Future refinement, when repeated orchestration or presentation code justifies it: split the workspace into `kplr-core`, `kplr-transport`, `kplr-app` (shared use cases), `kplr-cli` (argument parsing/output), `kplr-tui` or GUI presentation, and `kplr-wasm`. This is a backlog direction, not a reason to split the current working crate prematurely.
+
 ## 005 — Reversible design decisions
 
 Impeccable is installed and loaded. The user's detailed brief explicitly delegates routine decisions and says not to wait for supervision; product capture substitutes that brief for another interview. Operate/code-first surface, black OLED ground, blue-violet navigation and mint positive actions, amber uncertainty, system fonts, generic file icons. No imagery or paid image-generation call needed. Library comes first; health evidence is adjacent to actions, not an ornamental dashboard. Final static assets were rendered and inspected at 320/390/768/1440px; axe checks and the mechanical detector ran. The browser test keeps the 320px width contract executable.
