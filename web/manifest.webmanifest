@@ -1,0 +1,14 @@
+{
+  "id": "./",
+  "name": "Kepler — Your library",
+  "short_name": "Kepler",
+  "description": "Your files, with clear protection choices and evidence-led recovery.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

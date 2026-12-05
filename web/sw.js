@@ -1,0 +1,32 @@
+// Only these application files may enter Cache Storage. Never cache a vault request.
+// Bump this release key whenever a deployed shell or WASM binary changes.
+const CACHE = 'kepler-shell-v1';
+const ASSETS = [
+  './index.html', './styles.css', './app.js', './safety.js', './manifest.webmanifest',
+  './icon.svg', './icons/ui.svg', './pkg/kplr_wasm.js', './pkg/kplr_wasm_bg.wasm'
+];
+const ROOT = new URL('./', self.location.href);
+const ALLOWED = new Set(ASSETS.map((path) => new URL(path, ROOT).href));
+const INDEX = new URL('./index.html', ROOT).href;
+
+self.addEventListener('install', (event) => {
+  // An incomplete build must not replace a previously usable offline shell.
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)));
+});
+self.addEventListener('activate', (event) => {
+  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith('kepler-shell-') && key !== CACHE).map((key) => caches.delete(key)))));
+});
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== ROOT.origin || url.search || request.headers.has('Authorization') || request.headers.has('Range')) return;
+  const key = url.href === ROOT.href ? INDEX : url.href;
+  if (!ALLOWED.has(key)) return;
+  event.respondWith(caches.open(CACHE).then(async (cache) => {
+    const hit = await cache.match(key);
+    if (hit) return hit;
+    // No opportunistic cache writes: only install's named assets can be stored.
+    return fetch(request);
+  }));
+});

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="description" content="Your files, with clear protection choices and evidence-led recovery.">
+  <meta name="referrer" content="no-referrer">
+  <title>Kepler · Your library</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <aside class="rail">
+    <a class="brand" href="#library" aria-label="Kepler library"><img src="./icon.svg" width="36" height="36" alt=""><span>Kepler</span></a>
+    <nav aria-label="Main navigation">
+      <a href="#library" data-route="library"><svg aria-hidden="true"><use href="./icons/ui.svg#library"></use></svg><span>Library</span></a>
+      <a href="#providers" data-route="providers"><svg aria-hidden="true"><use href="./icons/ui.svg#providers"></use></svg><span>Connections</span></a>
+      <a href="#jobs" data-route="jobs"><svg aria-hidden="true"><use href="./icons/ui.svg#jobs"></use></svg><span>Jobs</span></a>
+      <a href="#settings" data-route="settings"><svg aria-hidden="true"><use href="./icons/ui.svg#settings"></use></svg><span>Recovery</span></a>
+    </nav>
+    <div class="rail-note">A little order.<br>Room for what matters.</div>
+  </aside>
+  <div class="workspace">
+    <header class="session-bar">
+      <span id="session-state">Not connected</span>
+      <div class="toolbar"><button id="refresh" class="quiet" hidden>Refresh</button><button id="lock" class="quiet" hidden><svg aria-hidden="true"><use href="./icons/ui.svg#lock"></use></svg>Lock</button></div>
+    </header>
+    <main id="main" tabindex="-1">
+      <div id="offline" class="notice warning" role="status" hidden>You’re offline. The shell is available, but your library and file operations need a connection. Reconnect, then refresh.</div>
+      <div id="build-error" class="notice warning" hidden>The file engine could not load. Reconnect and reload. If you’re running Kepler locally, build the WASM package first.</div>
+      <div id="notice" class="notice" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+      <div id="progress" class="operation" role="status" aria-live="polite" hidden><progress aria-label="Operation in progress"></progress><span id="progress-label"></span><span class="muted">Keep this page open.</span></div>
+
+      <section id="view-library" class="view" aria-labelledby="library-heading">
+        <div class="page-heading"><div><h1 id="library-heading">Your library</h1><p class="subtitle">A home for your files. A clear way back.</p></div><button id="upload-open" class="primary" hidden><svg aria-hidden="true"><use href="./icons/ui.svg#plus"></use></svg>Add files</button></div>
+        <div id="welcome" class="welcome">
+          <svg class="welcome-icon" aria-hidden="true"><use href="./icons/ui.svg#folder"></use></svg>
+          <h2>Make room.<br>Keep what matters.</h2>
+          <p>Bring your storage together in one library. Choose how each file is protected, and recover it without hunting through provider sites.</p>
+          <a href="#connect" class="button primary">Connect storage<svg aria-hidden="true"><use href="./icons/ui.svg#arrow"></use></svg></a>
+          <p class="caption">Already have a library? Open it with your recovery kit.<br>Nothing connects or uploads until you choose.</p>
+          <div class="first-start-note"><svg aria-hidden="true"><use href="./icons/ui.svg#shield"></use></svg><p>Your original stays yours. Uploading is never a signal to delete it.</p></div>
+        </div>
+        <div id="library-connected" hidden>
+          <p id="library-evidence" class="evidence"></p>
+          <div class="search-row"><label class="search"><svg aria-hidden="true"><use href="./icons/ui.svg#search"></use></svg><span class="sr-only">Search file names</span><input id="search" type="search" placeholder="Find a file…" autocomplete="off"></label><span id="file-count" class="muted"></span></div>
+          <div id="file-list" class="file-list"></div>
+        </div>
+      </section>
+
+      <section id="view-providers" class="view" aria-labelledby="providers-heading" hidden>
+        <div class="page-heading"><div><h1 id="providers-heading">Connections</h1><p class="subtitle">Where your library lives.</p></div><a href="#connect" class="button secondary">Reconnect</a></div>
+        <p class="notice warning">Live provider verification is pending. A catalog read is not proof that every file can be recovered.</p>
+        <div id="provider-list"></div>
+      </section>
+
+      <section id="view-jobs" class="view" aria-labelledby="jobs-heading" hidden>
+        <div class="page-heading"><div><h1 id="jobs-heading">Jobs</h1><p class="subtitle">Move carefully. Verify before retiring.</p></div><button id="run-jobs" class="primary" disabled>Run one pass</button></div>
+        <p class="evidence">Scheduled work runs only while an executor is active. A closed browser cannot run jobs. Each pass advances one checkpoint per due job; run another pass to continue.</p>
+        <div id="job-list"></div>
+      </section>
+
+      <section id="view-settings" class="view" aria-labelledby="settings-heading" hidden>
+        <div class="page-heading"><div><h1 id="settings-heading">Your way back</h1><p class="subtitle">Recovery needs more than file fragments.</p></div></div>
+        <div class="settings-section"><h2>Save a recovery kit</h2><p>Your key and connection credentials stay in memory for this session. Reloading or locking forgets them. Save the kit somewhere independent of this library.</p><p class="warning-text">The kit contains secrets in plaintext. Anyone with it may read or change your library. Store it in a trusted password manager or encrypted offline location.</p><button id="export-kit" class="primary" disabled>Download recovery kit</button><p id="kit-status" class="caption">No kit exported this session.</p><label id="kit-confirm-label" class="check" hidden><input id="kit-confirm" type="checkbox"><span>I confirmed the kit was saved and is readable in a trusted location independent of this library.</span></label></div>
+        <div class="settings-section"><h2>Back up the catalog</h2><p>The encrypted catalog maps files to their stored pieces. A recovery copy is separate from the kit and does not replace it.</p><p id="backup-state" class="evidence">Connect a library to inspect recovery-copy evidence.</p><div class="actions"><button id="backup" class="secondary" disabled>Back up catalog now</button><button id="restore" class="quiet" disabled>Restore missing catalog</button></div><p class="caption">Restore never overwrites an existing primary catalog. Recovery copies can be stale.</p></div>
+        <div class="settings-section"><h2>Diagnostics, without your files</h2><p>Export engine diagnostics with no filenames, credentials, URLs, object keys or file contents. Review the text before sharing.</p><button id="diagnostics" class="secondary" disabled>Review diagnostics</button><div id="diagnostics-area" hidden><pre id="diagnostics-text" tabindex="0" aria-label="Redacted diagnostics"></pre><button id="download-diagnostics" class="secondary">Download diagnostics</button></div></div>
+        <div class="settings-section"><h2>On this device</h2><p id="install-status">Use your browser’s Install app or Add to Home Screen option when available. Only the application shell is cached, never your files or credentials.</p><button id="install" class="secondary" hidden>Install Kepler</button><p class="caption">Current file limit: 32 MiB each. No background uploads, full-library offline copy, media previews or recipient-facing viewer.</p></div>
+      </section>
+
+      <section id="view-connect" class="view narrow" aria-labelledby="connect-heading" hidden>
+        <div class="page-heading"><div><h1 id="connect-heading">Connect your storage</h1><p class="subtitle">Your key. Your providers. One library.</p></div></div>
+        <p id="connection-replacement" class="notice warning" hidden>Connecting replaces this session only after the new connection succeeds. Export your current recovery kit first.</p>
+        <form id="connect-form" autocomplete="off">
+          <label>Connection method<select id="connect-method"><option value="kit">Open a recovery kit</option><option value="dev">Local development store</option><option value="s3">S3-compatible storage</option></select></label>
+          <div id="connect-kit" class="form-section"><label>Recovery kit file<input id="kit-file" type="file" accept=".json,application/json"></label><p class="caption">A Kepler connection JSON file. Read into memory only; never uploaded as a file.</p><div id="kit-preview" class="kit-preview" aria-live="polite"></div></div>
+          <label>What would you like to do?<select id="connect-intent"><option value="open">Open an existing library</option><option value="create" disabled>Create a new library</option><option value="restore">Restore a missing catalog from its recovery copy</option></select></label>
+          <div id="connect-manual" hidden>
+            <div id="connect-dev" class="form-section" hidden><p class="notice warning">Development only. All four stores may share one disk. Their failure domains are simulated, not independent durability. Keep your originals.</p><label>Local service address<input id="dev-url" type="url" value="http://127.0.0.1:8787" spellcheck="false"></label><p class="caption">Start the isolated local dev service first. On a phone, loopback means the phone itself—not your laptop.</p></div>
+            <div id="connect-s3" class="form-section" hidden><p class="evidence">Primary and recovery catalogs currently require Cloudflare R2 endpoints with region “auto”; other S3-compatible providers can hold file pieces. Browser CORS must allow signed requests and expose ETag. Compatibility is not verified durability. Resilient uploads need three independent failure domains.</p><div id="s3-providers"></div><button id="add-provider" type="button" class="secondary">Add provider</button><div class="field-pair"><label>Primary catalog provider<select id="primary-provider"></select></label><label>Recovery-copy provider<select id="recovery-provider"></select></label></div></div>
+            <label id="key-label">Vault key (64 hexadecimal characters)<input id="vault-key" type="password" autocomplete="off" spellcheck="false" maxlength="64"></label><p id="key-help" class="caption">Use the original key. A different key cannot open your library.</p>
+          </div>
+          <label class="check"><input id="connection-consent" type="checkbox" required><span>I trust these endpoints and understand that credentials are kept only for this session.</span></label>
+          <div class="actions"><button id="connect-submit" type="submit" class="primary">Open library</button><a href="#library" class="button quiet">Back to library</a></div>
+          <p class="caption">No personal account is built in. Nothing is sent to a Kepler server.</p>
+        </form>
+      </section>
+    </main>
+    <footer>Keep your originals until you have independent recovery evidence.</footer>
+  </div>
+
+  <dialog id="upload-dialog" aria-labelledby="upload-title">
+    <div class="dialog-heading"><h2 id="upload-title">Add files</h2><button class="icon-button" data-close aria-label="Close upload"><svg aria-hidden="true"><use href="./icons/ui.svg#close"></use></svg></button></div>
+    <form id="upload-form">
+      <label>Choose files<input id="upload-files" type="file" multiple required></label><p class="caption">Up to 32 MiB per file. Files are processed one at a time; keep this page open.</p>
+      <fieldset><legend>Protection</legend><div class="field-pair"><label>Confidentiality<select id="confidentiality"><option value="encrypted">Encrypted (recommended)</option><option value="plain">Not encrypted</option></select></label><label>Redundancy<select id="redundancy"><option value="resilient">Resilient · 2 data + 1 parity</option><option value="single">Single copy</option></select></label></div><p id="policy-note" class="caption"></p></fieldset>
+      <fieldset><legend>What does this file mean to you?</legend><label>Importance<select id="importance"><option value="important">Important</option><option value="unique">Unique / irreplaceable</option><option value="ordinary">Ordinary</option></select></label><label class="check"><input id="replaceable" type="checkbox"><span>I can replace this from another source.</span></label></fieldset>
+      <fieldset><legend>Placement</legend><p class="caption">Leave all unchecked to let the engine choose. For resilient storage, select three independent providers; single copy needs one.</p><div id="placement-options"></div></fieldset>
+      <p id="upload-error" class="notice warning" role="alert" hidden></p>
+      <button id="upload-submit" class="primary" type="submit">Upload selected files</button>
+    </form>
+  </dialog>
+
+  <dialog id="file-dialog" aria-labelledby="file-title">
+    <div class="dialog-heading"><h2 id="file-title"></h2><button class="icon-button" data-close aria-label="Close file details"><svg aria-hidden="true"><use href="./icons/ui.svg#close"></use></svg></button></div>
+    <div id="file-details"></div>
+  </dialog>
+  <noscript><div class="noscript">Kepler needs JavaScript and WebAssembly to run the local file engine. Your files have not been connected.</div></noscript>
+</body>
+</html>

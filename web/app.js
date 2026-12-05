@@ -1,0 +1,630 @@
+import { MAX_FILE_BYTES, UserError, safeFilename, validateConfig, devConfig, errorText, providerIds, healthLabel } from './safety.js';
+
+const $ = (id) => document.getElementById(id);
+const state = { runtime: null, vault: null, config: null, catalog: null, busy: false, refreshed: null, stale: false, kitExported: false, kitDownloaded: false, draft: null, kit: null, diagnostics: null, install: null, locking: false };
+const routes = ['library', 'providers', 'jobs', 'settings', 'connect'];
+let dialogOpener = null;
+let providerNumber = 0;
+
+function el(tag, text, className) {
+  const element = document.createElement(tag);
+  if (text != null) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+function icon(name, className = '') {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('aria-hidden', 'true');
+  if (className) svg.setAttribute('class', className);
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', `./icons/ui.svg#${name}`);
+  svg.append(use);
+  return svg;
+}
+function action(text, handler, className = 'secondary') {
+  const button = el('button', text, className);
+  button.type = 'button';
+  button.addEventListener('click', handler);
+  return button;
+}
+function message(text, type = '') {
+  $('notice').textContent = text;
+  $('notice').className = `notice ${type}`;
+  $('notice').hidden = false;
+}
+function date(value) { return value ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Not recorded'; }
+function bytes(value) {
+  if (value < 1024) return `${value} B`;
+  if (value < 1048576) return `${(value / 1024).toFixed(1)} KiB`;
+  return `${(value / 1048576).toFixed(1)} MiB`;
+}
+function providerName(id) { return state.config?.providers.find((p) => p.id === id)?.label || id; }
+function currentFile(id) { return state.catalog?.files.find((f) => f.id === id); }
+function requireSession() {
+  if (!state.vault) throw new UserError('Connect a library first.');
+  if (!navigator.onLine) throw new UserError('You’re offline. Reconnect before reading or changing remote storage.');
+}
+
+async function run(label, work, onError) {
+  if (state.busy) return;
+  state.busy = true;
+  $('notice').hidden = true;
+  $('progress-label').textContent = label;
+  $('progress').hidden = false;
+  document.body.setAttribute('aria-busy', 'true');
+  const dialog = document.querySelector('dialog[open]');
+  const dialogProgress = el('p', `${label} Keep this page open.`, 'notice');
+  dialogProgress.setAttribute('role', 'status');
+  dialog?.prepend(dialogProgress);
+  const disabled = new Map();
+  document.querySelectorAll('button, form input, form select').forEach((control) => {
+    if (control.id === 'lock' || control.hasAttribute('data-close')) return;
+    disabled.set(control, control.disabled);
+    control.disabled = true;
+  });
+  try { await work(); }
+  catch (error) {
+    const text = errorText(error);
+    message(text, 'error');
+    if (onError) onError(text);
+  } finally {
+    state.busy = false;
+    for (const [control, wasDisabled] of disabled) if (control.isConnected) control.disabled = wasDisabled;
+    $('progress').hidden = true;
+    dialogProgress.remove();
+    document.body.removeAttribute('aria-busy');
+    updateSessionControls();
+  }
+}
+
+async function refresh() {
+  requireSession();
+  try {
+    state.catalog = JSON.parse(await state.vault.snapshot());
+    state.refreshed = Date.now();
+    state.stale = false;
+  } catch (error) {
+    state.stale = true;
+    render();
+    throw error;
+  }
+  render();
+}
+
+function downloadBlob(content, name, type = 'application/octet-stream') {
+  const blob = content instanceof Blob ? content : new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = safeFilename(name);
+  link.rel = 'noopener';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // Give mobile browsers time to hand the explicit download to their download UI.
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function route() {
+  const name = routes.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'library';
+  for (const key of routes) $(`view-${key}`).hidden = key !== name;
+  document.querySelectorAll('[data-route]').forEach((link) => {
+    if (link.dataset.route === name) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  });
+  document.title = `Kepler · ${name === 'settings' ? 'Recovery' : name === 'providers' ? 'Connections' : name[0].toUpperCase() + name.slice(1)}`;
+  $('main').focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+
+function updateSessionControls() {
+  const connected = Boolean(state.vault);
+  $('refresh').hidden = !connected;
+  $('lock').hidden = !connected && !state.draft;
+  $('upload-open').hidden = !connected;
+  $('welcome').hidden = connected;
+  $('library-connected').hidden = !connected;
+  $('connection-replacement').hidden = !connected;
+  for (const id of ['run-jobs', 'backup', 'restore', 'diagnostics', 'export-kit']) $(id).disabled = !connected || state.busy;
+  $('backup').disabled ||= !state.config?.recovery;
+  $('restore').disabled ||= !state.config?.recovery;
+  $('upload-open').disabled = state.busy || !state.catalog;
+  $('connect-submit').disabled = state.busy || !state.runtime || ($('connect-method').value === 'kit' && !state.kit);
+  const kind = state.config?.providers.every((p) => p.kind === 'dev') ? 'Development' : 'Connected';
+  $('session-state').textContent = !connected ? 'Not connected' : !navigator.onLine ? 'Offline · session open' : state.stale ? 'Connection needs attention' : kind;
+  $('kit-status').textContent = state.kitExported ? 'You confirmed an independent, readable recovery kit. Keep it private.' : state.kitDownloaded ? 'Download requested. Confirm the kit actually saved and is readable; a download request alone is not evidence.' : 'No kit exported this session. Save it before you lock or reload.';
+  $('kit-confirm-label').hidden = !state.kitDownloaded;
+}
+
+function render() {
+  updateSessionControls();
+  renderLibrary();
+  renderProviders();
+  renderJobs();
+  const copy = state.catalog?.recovery_copy_at_ms;
+  $('backup-state').textContent = !state.vault ? 'Connect a library to inspect recovery-copy evidence.' : !state.config.recovery ? 'No recovery-copy provider configured. Reconnect with an independent provider to enable catalog backup.' : copy ? `Last catalog-copy evidence: ${date(copy)}. It may not include later changes. Verify your independent kit separately.` : 'No successful catalog backup recorded. Make a copy and keep an independent recovery kit.';
+}
+
+function empty(target, title, detail) {
+  const section = el('div', null, 'empty-state');
+  section.append(el('h2', title), el('p', detail));
+  target.replaceChildren(section);
+  return section;
+}
+function renderLibrary() {
+  const list = $('file-list');
+  if (!state.vault) return;
+  const local = state.config.providers.some((p) => p.kind === 'dev');
+  const freshness = state.stale ? 'The last refresh failed; this list may be stale.' : state.refreshed ? `Catalog read ${date(state.refreshed)}.` : 'Catalog not loaded.';
+  $('library-evidence').textContent = `${local ? 'Development storage: simulated durability. ' : 'Live provider verification pending. '}${freshness} A successful upload is not permission to delete your original.`;
+  const files = state.catalog?.files || [];
+  const query = $('search').value.trim().toLocaleLowerCase();
+  const shown = files.filter((file) => file.name.toLocaleLowerCase().includes(query));
+  $('file-count').textContent = `${shown.length} ${shown.length === 1 ? 'file' : 'files'}`;
+  if (!state.catalog) return empty(list, 'Your session is connected', 'The catalog could not be loaded. Save your recovery kit, check the connection, and refresh.');
+  if (!files.length) return empty(list, 'A clean start', 'Your library is empty. Add a file when you’re ready, and keep the original while you verify recovery.');
+  if (!shown.length) return empty(list, 'No matching files', 'Try a different name, or clear the search to see everything.');
+  list.replaceChildren();
+  for (const file of shown) {
+    const row = action('', () => showFile(file.id), 'file-row');
+    const summary = el('span', null, 'file-summary');
+    summary.append(el('span', file.name, 'file-name'), el('span', `${bytes(file.size)} · ${file.policy.confidentiality === 'encrypted' ? 'Encrypted' : 'Not encrypted'} · ${file.policy.redundancy === 'resilient' ? '2 + 1 resilient' : 'Single copy'}`, 'file-meta'));
+    const status = el('span', healthLabel(file), `status ${file.health === 'verified' && Date.now() - file.verified_at_ms <= 86400000 ? 'verified' : file.health === 'unrecoverable' ? 'unrecoverable' : ''}`);
+    row.append(icon('file', 'file-symbol'), summary, status);
+    list.append(row);
+  }
+}
+
+function renderProviders() {
+  const target = $('provider-list');
+  if (!state.config) return empty(target, 'No storage connected', 'Connect a recovery kit, a local development service or your S3-compatible providers.');
+  target.replaceChildren();
+  for (const provider of state.config.providers) {
+    const section = el('section', null, 'provider');
+    const header = el('div', null, 'provider-header');
+    header.append(el('h2', provider.label), el('span', provider.kind === 'dev' ? 'Local · simulated durability' : 'Live verification pending', 'status'));
+    const roles = [provider.id === state.config.primary ? 'Primary catalog' : '', provider.id === state.config.recovery ? 'Recovery copy' : ''].filter(Boolean);
+    section.append(header, el('p', `${provider.kind === 'dev' ? 'Development object store' : 'S3-compatible'} · ${roles.join(' + ') || 'File storage'}`, 'muted'), el('p', `Failure domain: ${provider.failure_domain}. ${provider.kind === 'dev' ? 'A label simulates separation; these stores can share one disk.' : 'Independence is configured, not automatically proven.'}`, 'caption'));
+    section.append(el('p', provider.id === state.config.primary && state.refreshed ? `Catalog last read ${date(state.refreshed)}${state.stale ? '; latest refresh failed' : ''}. File health requires separate readback.` : 'Reachability, authorization and capacity are not independently measured. Verify affected files for actual recovery evidence.', 'caption'));
+    const affected = (state.catalog?.files || []).filter((file) => providerIds(file).includes(provider.id));
+    const related = el('div', null, 'provider-files');
+    related.append(el('p', `${affected.length} ${affected.length === 1 ? 'file uses' : 'files use'} this provider`, 'caption'));
+    for (const file of affected.slice(0, 10)) related.append(action(file.name, () => showFile(file.id), 'text-link'), document.createElement('br'));
+    if (affected.length > 10) related.append(el('p', 'Open the library for all files.', 'caption'));
+    section.append(related);
+    target.append(section);
+  }
+}
+
+function renderJobs() {
+  const target = $('job-list');
+  if (!state.catalog) return empty(target, 'No job history loaded', 'Connect and refresh a library to see its durable jobs.');
+  if (!state.catalog.jobs.length) return empty(target, 'Nothing waiting in the wings', 'Open a file’s details to schedule a move to a spare provider. Original placements are retained unless you explicitly choose retirement.');
+  target.replaceChildren();
+  for (const job of state.catalog.jobs) {
+    const section = el('section', null, 'job');
+    const header = el('div', null, 'job-header');
+    header.append(action(currentFile(job.file_id)?.name || 'File details', () => showFile(job.file_id), 'text-link'), el('span', job.state === 'complete' ? 'Complete · recorded' : job.state, `status ${job.state === 'failed' ? 'failed' : ''}`));
+    section.append(header, el('p', `${providerName(job.source)} → ${providerName(job.destination)}`, 'muted'), el('p', `Due ${date(job.not_before_ms)} · Updated ${date(job.updated_at_ms)} · Attempts ${job.attempts}`, 'caption'), el('p', job.retire_source ? 'Retire the selected source only after verified destination and published placement.' : 'Keep source objects after the new placement is published.', 'caption'));
+    if (job.next_retry_ms) section.append(el('p', `Next automatic retry is eligible ${date(job.next_retry_ms)}; an active executor is still required.`, 'caption'));
+    if (job.last_error) section.append(el('p', 'The last attempt failed. Check provider access and file recovery before retrying. Redacted diagnostics contain the recorded error category.', 'warning-text'));
+    if (job.state === 'failed') section.append(action('Retry job', () => run('Requeuing job…', async () => { requireSession(); await state.vault.retry_job(job.id); await refresh(); message('Retry queued. Run a pass to continue from the saved checkpoint.'); })));
+    target.append(section);
+  }
+}
+
+function showDialog(dialog) {
+  dialogOpener = document.activeElement;
+  dialog.showModal();
+}
+function detailRow(dl, label, value) { dl.append(el('dt', label), el('dd', value)); }
+function showFile(id, reopen = true) {
+  const file = currentFile(id);
+  if (!file) { message('This file is not in the loaded catalog. Refresh the library.', 'warning'); return; }
+  $('file-title').textContent = file.name;
+  const target = $('file-details');
+  target.replaceChildren();
+  const dl = el('dl');
+  detailRow(dl, 'Size', bytes(file.size));
+  detailRow(dl, 'Added', date(file.created_at_ms));
+  detailRow(dl, 'Protection', `${file.policy.confidentiality === 'encrypted' ? 'Encrypted' : 'Not encrypted'} · ${file.policy.redundancy === 'resilient' ? '2 data + 1 parity' : 'Single copy'}`);
+  detailRow(dl, 'Importance', `${file.policy.importance} · ${file.policy.replaceable ? 'replaceable' : 'not replaceable'}`);
+  detailRow(dl, 'Placement', providerIds(file).map(providerName).join(', ') || 'No derived placement available');
+  detailRow(dl, 'Last check', date(file.verified_at_ms));
+  detailRow(dl, 'Evidence', healthLabel(file));
+  detailRow(dl, 'SHA-256', file.sha256);
+  target.append(dl);
+  const feedback = el('p', null, 'notice');
+  feedback.setAttribute('role', 'status');
+  feedback.hidden = true;
+  const report = (text, error = false) => { feedback.textContent = text; feedback.className = `notice ${error ? 'error' : ''}`; feedback.hidden = false; };
+  const actions = el('div', null, 'actions');
+  actions.append(action('Recover & download', () => run('Recovering and checking file bytes…', async () => {
+    requireSession();
+    const content = await state.vault.download(id);
+    downloadBlob(content, file.name);
+    report('Download requested. These are plaintext file bytes; choose a trusted location and confirm the download finished.');
+  }, (text) => report(text, true)), 'primary'));
+  actions.append(action('Verify stored file', () => run('Reading and verifying stored pieces…', async () => {
+    requireSession();
+    const result = JSON.parse(await state.vault.verify(id));
+    await refresh();
+    showFile(id, false);
+    const resultText = `${result.recoverable ? 'Recoverable at this check' : 'Not recoverable at this check'} · ${result.available} of ${result.expected} pieces available · ${date(result.checked_at_ms)}. ${result.detail}`;
+    const evidence = el('p', resultText, 'notice');
+    evidence.setAttribute('role', 'status');
+    $('file-details').prepend(evidence);
+  }, (text) => report(text, true))));
+  target.append(actions, feedback, el('p', 'Recovery downloads plaintext to this device. No content is previewed here. Verification is a point-in-time readback, not a guarantee of future retention or permission to delete your original.', 'evidence'));
+
+  const rename = el('details');
+  rename.append(el('summary', 'Rename file'));
+  const renameForm = el('form');
+  const label = el('label', 'File name');
+  const input = document.createElement('input');
+  input.value = file.name;
+  input.required = true;
+  input.maxLength = 240;
+  label.append(input);
+  const save = el('button', 'Save name', 'secondary');
+  save.type = 'submit';
+  renameForm.append(label, save);
+  renameForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const name = input.value.trim();
+    if (!name) return;
+    run('Saving file name…', async () => { requireSession(); await state.vault.rename(id, name); await refresh(); showFile(id, false); }, (text) => report(text, true));
+  });
+  rename.append(renameForm);
+  target.append(rename);
+
+  const rotation = el('details');
+  rotation.append(el('summary', 'Schedule a provider move'));
+  const form = el('form');
+  const destLabel = el('label', 'Destination provider');
+  const select = document.createElement('select');
+  const placements = providerIds(file);
+  const domains = new Set(state.config.providers.filter((p) => placements.includes(p.id)).map((p) => p.failure_domain));
+  for (const provider of state.config.providers) {
+    if (placements.includes(provider.id) || domains.has(provider.failure_domain)) continue;
+    select.append(new Option(provider.label, provider.id));
+  }
+  destLabel.append(select);
+  const dueLabel = el('label', 'Not before (your local time)');
+  const due = document.createElement('input');
+  due.type = 'datetime-local';
+  dueLabel.append(due);
+  const retireLabel = el('label', null, 'check');
+  const retire = document.createElement('input');
+  retire.type = 'checkbox';
+  retireLabel.append(retire, el('span', 'Retire selected source objects after verification and catalog publication. Leave unchecked to keep them.'));
+  const schedule = el('button', 'Schedule move', 'secondary');
+  schedule.type = 'submit';
+  schedule.disabled = select.options.length === 0;
+  form.append(el('p', 'Moves one selected source provider’s piece per chunk, not the whole file onto one backend. The destination needs an independent failure domain. Source retirement also requires a successful independent catalog backup. Leave the time blank to make it due now.', 'caption'), destLabel, dueLabel, retireLabel, schedule);
+  if (!select.options.length) form.append(el('p', 'No independent spare provider is configured. Reconnect with one added to your configuration.', 'caption'));
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const dueMs = due.value ? new Date(due.value).getTime() : Date.now();
+    const destination = select.value;
+    const retireSource = retire.checked;
+    run('Scheduling provider move…', async () => {
+      requireSession();
+      if (!Number.isFinite(dueMs)) throw new UserError('Choose a valid local date and time.');
+      await state.vault.schedule_rotation(id, destination, dueMs, retireSource);
+      await refresh();
+      $('file-dialog').close();
+      location.hash = 'jobs';
+      message('Move scheduled. Run a pass when it is due; closed browsers do not execute jobs.');
+    }, (text) => report(text, true));
+  });
+  rotation.append(form);
+  target.append(rotation);
+  if (reopen && !$('file-dialog').open) showDialog($('file-dialog'));
+  else if (!reopen) target.querySelector('button')?.focus({ preventScroll: true });
+}
+
+function updatePolicy() {
+  const plain = $('confidentiality').value === 'plain';
+  const single = $('redundancy').value === 'single';
+  $('policy-note').textContent = `${plain ? 'Not encrypted: storage providers can access content. Redundancy does not provide confidentiality.' : 'Encrypted before storage using the vault key.'} ${single ? 'Single copy: losing that provider can lose the file.' : '2 + 1: roughly 1.5× payload storage, requiring three independent providers. This is not a guarantee of retention.'}`;
+  $('policy-note').className = plain || single ? 'caption warning-text' : 'caption';
+}
+function openUpload() {
+  if (!state.vault || state.busy) return;
+  const target = $('placement-options');
+  target.replaceChildren();
+  for (const provider of state.config.providers) {
+    const label = el('label', null, 'check');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.value = provider.id;
+    label.append(input, el('span', `${provider.label} · ${provider.failure_domain}`));
+    target.append(label);
+  }
+  $('upload-error').hidden = true;
+  updatePolicy();
+  showDialog($('upload-dialog'));
+}
+
+function addProvider() {
+  const number = ++providerNumber;
+  const section = el('section', null, 'provider-fields');
+  section.dataset.provider = String(number);
+  section.append(el('h3', `Provider ${number}`));
+  const fields = [
+    ['id', 'Provider ID', 'text', `provider-${number}`], ['label', 'Display name', 'text', `Provider ${number}`],
+    ['failure_domain', 'Independent failure domain', 'text', ''], ['endpoint', 'HTTPS endpoint (without bucket)', 'url', ''],
+    ['bucket', 'Bucket', 'text', ''], ['region', 'Region (R2: auto)', 'text', 'auto'],
+    ['access_key', 'Access key', 'password', ''], ['secret_key', 'Secret key', 'password', ''], ['session_token', 'Session token (optional)', 'password', '']
+  ];
+  for (const [key, text, type, value] of fields) {
+    const label = el('label', text);
+    const input = document.createElement('input');
+    input.type = type;
+    input.value = value;
+    input.dataset.field = key;
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    if (key === 'id' || key === 'label') input.addEventListener('input', updateProviderChoices);
+    label.append(input);
+    section.append(label);
+  }
+  section.append(action('Remove provider', () => { section.remove(); updateProviderChoices(); }, 'quiet'));
+  $('s3-providers').append(section);
+  updateProviderChoices();
+}
+function providerForms() {
+  return [...document.querySelectorAll('.provider-fields')].map((section) => {
+    const provider = { kind: 's3' };
+    section.querySelectorAll('[data-field]').forEach((input) => { provider[input.dataset.field] = input.value.trim() || null; });
+    return provider;
+  });
+}
+function updateProviderChoices() {
+  const primary = $('primary-provider').value;
+  const recovery = $('recovery-provider').value;
+  $('primary-provider').replaceChildren();
+  $('recovery-provider').replaceChildren(new Option('No recovery copy', ''));
+  for (const provider of providerForms()) {
+    $('primary-provider').append(new Option(provider.label || provider.id || 'Unnamed provider', provider.id || ''));
+    $('recovery-provider').append(new Option(provider.label || provider.id || 'Unnamed provider', provider.id || ''));
+  }
+  if ([...$('primary-provider').options].some((option) => option.value === primary)) $('primary-provider').value = primary;
+  if ([...$('recovery-provider').options].some((option) => option.value === recovery)) $('recovery-provider').value = recovery;
+}
+function updateConnectionForm() {
+  const method = $('connect-method').value;
+  $('connect-intent').querySelector('[value="create"]').disabled = method === 'kit';
+  if (method === 'kit' && $('connect-intent').value === 'create') $('connect-intent').value = 'open';
+  const create = $('connect-intent').value === 'create';
+  $('connect-kit').hidden = method !== 'kit';
+  $('connect-manual').hidden = method === 'kit';
+  $('connect-dev').hidden = method !== 'dev';
+  $('connect-s3').hidden = method !== 's3';
+  $('vault-key').readOnly = create;
+  $('key-help').textContent = create ? 'A new cryptographic key is generated when you connect. Save the resulting recovery kit; Kepler cannot reset this key.' : 'Use the original key. A different key cannot open your library.';
+  $('connect-submit').textContent = create ? 'Create library' : $('connect-intent').value === 'restore' ? 'Restore & open library' : 'Open library';
+  updateSessionControls();
+}
+function clearConnectionSecrets() {
+  $('vault-key').value = '';
+  $('kit-file').value = '';
+  state.kit = null;
+  $('kit-preview').replaceChildren();
+  $('s3-providers').replaceChildren();
+  providerNumber = 0;
+  addProvider();
+  $('connection-consent').checked = false;
+}
+
+$('connect-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (state.config && !state.kitExported && !window.confirm('Replace this session without a confirmed saved recovery kit? The old key will be forgotten after the new connection succeeds. Cancel to export and confirm your current kit first.')) return;
+  const method = $('connect-method').value;
+  const intent = $('connect-intent').value;
+  const kit = state.kit;
+  const base = $('dev-url').value.trim();
+  const providers = providerForms();
+  const primary = $('primary-provider').value;
+  const recovery = $('recovery-provider').value;
+  let key = $('vault-key').value.trim();
+  run(intent === 'create' ? 'Creating an empty remote catalog…' : 'Opening your library…', async () => {
+    if (!state.runtime) throw new UserError('The file engine is not loaded. Reconnect and reload the page.');
+    if (!navigator.onLine) throw new UserError('Connect to the network before opening remote storage.');
+    let config;
+    if (method === 'kit') {
+      if (!kit) throw new UserError('Choose a valid recovery kit, then review its endpoints before connecting.');
+      config = kit;
+    } else {
+      if (intent === 'create') key = state.draft?.key || state.runtime.new_key();
+      try { config = method === 'dev' ? devConfig(base, key) : validateConfig({ key, primary, recovery, providers }); }
+      catch (error) { if (error instanceof TypeError) throw new UserError('Enter a valid storage service URL.'); throw error; }
+    }
+    const candidate = new state.runtime.Vault(JSON.stringify(config));
+    // Preserve a newly generated key even if an uncertain network outcome follows.
+    if (intent === 'create') {
+      state.draft = config;
+      $('draft-kit').hidden = false;
+      $('vault-key').value = config.key;
+    }
+    try {
+      if (intent === 'create') await candidate.initialize();
+      if (intent === 'restore') await candidate.restore_catalog();
+      const catalog = JSON.parse(await candidate.snapshot());
+      state.vault?.free();
+      state.vault = candidate;
+      state.config = config;
+      state.catalog = catalog;
+      state.refreshed = Date.now();
+      state.stale = false;
+      state.kitExported = false;
+      state.kitDownloaded = false;
+      $('kit-confirm').checked = false;
+      state.draft = null;
+      state.diagnostics = null;
+      $('diagnostics-area').hidden = true;
+      $('diagnostics-text').textContent = '';
+      $('draft-kit').hidden = true;
+      clearConnectionSecrets();
+      render();
+      location.hash = 'library';
+      message(intent === 'create' ? 'Your empty library is ready. Download the recovery kit in Recovery before you lock or reload. Keep your original files.' : 'Library opened. The catalog is loaded; individual files still need verification. Save your recovery kit before locking or reloading.');
+    } catch (error) {
+      candidate.free();
+      throw error;
+    }
+  }, (text) => {
+    if (intent === 'create' && state.draft) message(`${text} Creation could not be confirmed. Save the attempted recovery kit below, then choose “Open an existing library” before retrying.`, 'warning');
+  });
+});
+
+$('upload-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const files = [...$('upload-files').files];
+  const policy = { confidentiality: $('confidentiality').value, redundancy: $('redundancy').value, importance: $('importance').value, replaceable: $('replaceable').checked, placement: [...$('placement-options').querySelectorAll('input:checked')].map((input) => input.value) };
+  let completed = 0;
+  $('upload-error').hidden = true;
+  run('Preparing selected files…', async () => {
+    requireSession();
+    if (!files.length) throw new UserError('Choose at least one file.');
+    if (files.some((file) => file.size > MAX_FILE_BYTES)) throw new UserError('A selected file exceeds 32 MiB. Choose smaller files; none were uploaded.');
+    const needed = policy.redundancy === 'resilient' ? 3 : 1;
+    const candidates = state.config.providers.filter((provider) => !policy.placement.length || policy.placement.includes(provider.id));
+    if ((policy.placement.length && policy.placement.length !== needed) || new Set(candidates.map((p) => p.failure_domain)).size < needed) {
+      throw new UserError(`This policy needs ${needed} ${needed === 1 ? 'provider' : 'independent providers'}. Adjust placement or redundancy.`);
+    }
+    for (const file of files) {
+      $('progress-label').textContent = `Uploading file ${completed + 1} of ${files.length}…`;
+      const content = new Uint8Array(await file.arrayBuffer());
+      try { await state.vault.upload(file.name, content, JSON.stringify(policy)); }
+      finally { content.fill(0); }
+      completed++;
+    }
+    await refresh();
+    $('upload-files').value = '';
+    $('upload-dialog').close();
+    message(`${completed} ${completed === 1 ? 'file added' : 'files added'}. Keep the originals. Verify stored recovery and back up your catalog next.`);
+  }, (text) => {
+    $('upload-error').textContent = `${completed} of ${files.length} uploads confirmed. ${text} Refresh before retrying to avoid duplicates.`;
+    $('upload-error').hidden = false;
+  });
+});
+
+$('refresh').addEventListener('click', () => run('Refreshing remote catalog…', refresh));
+$('lock').addEventListener('click', () => {
+  if ((state.busy || !state.kitExported || state.draft) && !window.confirm('Lock and forget this session? Save your recovery kit first. An in-progress remote operation may still complete; refresh after reconnecting.')) return;
+  // Reload destroys the entire WASM instance, open file buffers and DOM credentials.
+  state.locking = true;
+  location.reload();
+});
+$('upload-open').addEventListener('click', openUpload);
+$('search').addEventListener('input', renderLibrary);
+$('confidentiality').addEventListener('change', updatePolicy);
+$('redundancy').addEventListener('change', updatePolicy);
+$('kit-file').addEventListener('change', async () => {
+  const file = $('kit-file').files[0];
+  state.kit = null;
+  $('connection-consent').checked = false;
+  $('kit-preview').replaceChildren();
+  updateSessionControls();
+  if (!file) return;
+  try {
+    if (file.size > 262144) throw new UserError('Choose a recovery kit smaller than 256 KiB.');
+    let raw;
+    try { raw = JSON.parse(await file.text()); } catch { throw new UserError('This is not a valid JSON recovery kit.'); }
+    if ($('kit-file').files[0] !== file) return;
+    const config = validateConfig(raw);
+    $('kit-preview').append(el('p', 'Review the destinations before sending any credentials:', 'warning-text'));
+    for (const provider of config.providers) {
+      $('kit-preview').append(el('p', `${provider.label} · ${provider.endpoint}${provider.bucket ? ` · bucket ${provider.bucket}` : ''}`, 'caption'));
+    }
+    state.kit = config;
+  } catch (error) {
+    $('kit-preview').append(el('p', errorText(error), 'warning-text'));
+  }
+  updateSessionControls();
+});
+$('connect-method').addEventListener('change', updateConnectionForm);
+$('connect-intent').addEventListener('change', updateConnectionForm);
+$('add-provider').addEventListener('click', () => { if (providerForms().length < 16) addProvider(); });
+$('export-kit').addEventListener('click', () => {
+  if (!state.config) return;
+  downloadBlob(JSON.stringify(state.config, null, 2), 'kepler-recovery-kit.json', 'application/json');
+  state.kitDownloaded = true;
+  updateSessionControls();
+  message('Recovery-kit download requested. It contains plaintext secrets. Confirm it saved, then keep it in an independent, trusted location.');
+});
+$('kit-confirm').addEventListener('change', () => {
+  state.kitExported = $('kit-confirm').checked && state.kitDownloaded;
+  updateSessionControls();
+});
+const draftKit = action('Download attempted recovery kit', () => {
+  if (state.draft) downloadBlob(JSON.stringify(state.draft, null, 2), 'kepler-attempted-recovery-kit.json', 'application/json');
+});
+draftKit.id = 'draft-kit';
+draftKit.hidden = true;
+$('connect-form').append(draftKit, el('p', 'If creation fails after a request was sent, save the attempted kit before leaving. It contains plaintext secrets and may be needed to open a catalog whose creation could not be confirmed.', 'caption'));
+$('run-jobs').addEventListener('click', () => run('Advancing due jobs by one checkpoint…', async () => {
+  requireSession();
+  const count = await state.vault.run_jobs();
+  await refresh();
+  message(`Pass finished: ${count} ${count === 1 ? 'job progressed' : 'jobs progressed'}. Inspect states; another pass may be needed.`);
+}));
+$('backup').addEventListener('click', () => run('Writing encrypted catalog recovery copy…', async () => { requireSession(); await state.vault.backup_catalog(); await refresh(); message('Catalog backup operation completed. Keep your recovery kit independently and retain your originals.'); }));
+$('restore').addEventListener('click', () => {
+  if (!window.confirm('Restore the primary catalog only if it is missing? The recovery copy may be older than your latest changes. An existing primary will never be overwritten.')) return;
+  run('Restoring missing primary catalog…', async () => { requireSession(); await state.vault.restore_catalog(); await refresh(); message('Restore operation completed. Verify files and review the catalog’s age before relying on it.'); });
+});
+$('diagnostics').addEventListener('click', () => run('Preparing redacted diagnostics…', async () => {
+  requireSession();
+  state.diagnostics = JSON.stringify(JSON.parse(await state.vault.diagnostics()), null, 2);
+  $('diagnostics-text').textContent = state.diagnostics;
+  $('diagnostics-area').hidden = false;
+}));
+$('download-diagnostics').addEventListener('click', () => {
+  if (state.diagnostics) downloadBlob(state.diagnostics, 'kepler-diagnostics.json', 'application/json');
+});
+document.querySelectorAll('dialog').forEach((dialog) => {
+  dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => {
+    if (dialogOpener?.isConnected) dialogOpener.focus();
+    else $('main').focus({ preventScroll: true });
+  });
+});
+window.addEventListener('hashchange', route);
+function networkState() {
+  $('offline').hidden = navigator.onLine;
+  updateSessionControls();
+  if (navigator.onLine && state.vault) message('Connection may be available again. Refresh to check your providers; no writes were retried automatically.');
+}
+window.addEventListener('online', networkState);
+window.addEventListener('offline', networkState);
+window.addEventListener('beforeunload', (event) => {
+  if (!state.locking && (state.busy || state.draft || (state.config && !state.kitExported))) { event.preventDefault(); event.returnValue = ''; }
+});
+window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); state.install = event; $('install').hidden = false; });
+$('install').addEventListener('click', async () => {
+  if (!state.install) return;
+  await state.install.prompt();
+  state.install = null;
+  $('install').hidden = true;
+});
+window.addEventListener('appinstalled', () => { $('install-status').textContent = 'Kepler is installed. Only the application shell is cached, never your files or credentials.'; });
+
+addProvider();
+updateConnectionForm();
+render();
+route();
+networkState();
+try {
+  const runtime = await import('./pkg/kplr_wasm.js');
+  await runtime.default();
+  state.runtime = runtime;
+  updateSessionControls();
+} catch { $('build-error').hidden = false; }
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
+    $('install-status').textContent = 'Offline shell caching is unavailable in this browser session. Online file operations can still work.';
+  });
+}
