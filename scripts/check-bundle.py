@@ -4,10 +4,10 @@ from pathlib import Path
 import re
 
 root = Path(__file__).resolve().parents[1] / 'dist'
-allowed = {'index.html', 'app.js', 'styles.css', 'manifest.webmanifest', 'sw.js', 'icon.svg', '_headers', 'pkg/kplr_wasm.js', 'pkg/kplr_wasm_bg.wasm'}
+allowed = {'index.html', 'app.js', 'safety.js', 'icons/ui.svg', 'styles.css', 'manifest.webmanifest', 'sw.js', 'icon.svg', '_headers', 'pkg/kplr_wasm.js', 'pkg/kplr_wasm_bg.wasm'}
 files = {str(p.relative_to(root)) for p in root.rglob('*') if p.is_file()}
 assert files <= allowed, f'Unexpected bundle files: {files - allowed}'
-assert {'index.html', 'app.js', 'styles.css', 'pkg/kplr_wasm_bg.wasm'} <= files, 'Incomplete build'
+assert files == allowed, f'Incomplete build: {allowed - files}'
 patterns = [r'AKIA[A-Z0-9]{16}', r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----', r'/home/kepler/', r'(?i)(?:secret_key|access_key|session_token)\s*[:=]\s*[\"\'][A-Za-z0-9/+]{20,}[\"\']']
 for path in root.rglob('*'):
     if not path.is_file() or path.suffix == '.wasm':

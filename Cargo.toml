@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/kplr-core", "crates/kplr-transport"]
+members = ["crates/kplr-core", "crates/kplr-transport", "crates/kplr-cli", "crates/kplr-wasm"]
 resolver = "2"
 
 [workspace.package]

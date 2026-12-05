@@ -185,5 +185,5 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #090a0b; borde
   dl { grid-template-columns: 100px minmax(0, 1fr); gap: 12px; }
   .notice, .evidence { padding: 13px; font-size: .82rem; }
 }
-@media (max-width: 360px) { main { padding-inline: 16px; } .page-heading { flex-wrap: wrap; } .session-bar { padding-inline: 16px; } .welcome h2 { font-size: 2.2rem; } }
+@media (max-width: 360px) { main { padding-inline: 16px; } .page-heading { flex-wrap: wrap; } .session-bar { padding-inline: 16px; flex-wrap: wrap; gap: 4px 10px; } .session-bar .toolbar { margin-left: auto; } .welcome h2 { font-size: 2.2rem; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; scroll-behavior: auto !important; transition: none !important; } }

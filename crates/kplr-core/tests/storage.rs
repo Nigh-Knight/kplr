@@ -16,6 +16,7 @@ struct Memory {
     fail_delete_after: Cell<Option<usize>>,
     offline: Cell<bool>,
     unavailable_once: Cell<bool>,
+    catalog_swap_after_reads: RefCell<Option<(usize, Vec<u8>)>>,
 }
 #[async_trait(?Send)]
 impl ObjectStore for Memory {
@@ -23,14 +24,30 @@ impl ObjectStore for Memory {
         if self.offline.get() {
             return Err(Error::Unauthorized);
         }
-        self.objects
+        let result = self
+            .objects
             .borrow()
             .get(key)
             .map(|(b, v)| StoredObject {
                 bytes: b.clone(),
                 etag: format!("\"{v}\""),
             })
-            .ok_or(Error::NotFound)
+            .ok_or(Error::NotFound);
+        if key == "catalog.enc" {
+            let mut swap = self.catalog_swap_after_reads.borrow_mut();
+            if let Some((reads, _)) = swap.as_mut() {
+                *reads -= 1;
+                if *reads == 0 {
+                    let (_, bytes) = swap.take().unwrap();
+                    let version = self.sequence.get() + 1;
+                    self.sequence.set(version);
+                    self.objects
+                        .borrow_mut()
+                        .insert(key.into(), (bytes, version));
+                }
+            }
+        }
+        result
     }
     async fn put(&self, key: &str, bytes: Vec<u8>, condition: PutCondition) -> Result<String> {
         if self.offline.get() {
@@ -70,8 +87,11 @@ impl ObjectStore for Memory {
             }
             self.fail_delete_after.set(Some(n - 1));
         }
-        self.objects.borrow_mut().remove(key);
-        Ok(())
+        self.objects
+            .borrow_mut()
+            .remove(key)
+            .map(|_| ())
+            .ok_or(Error::NotFound)
     }
 }
 fn fixture() -> (Engine, Vec<Rc<Memory>>, [u8; 32]) {
@@ -234,6 +254,37 @@ fn rotation_restarts_at_each_transition_and_preserves_independent_recovery() {
         assert_eq!(e.download(&id).await.unwrap(), original);
         assert_eq!(e.snapshot().await.unwrap().jobs[0].state, JobState::Failed);
         assert!(e.retry_job(&job).await.is_err());
+    });
+}
+#[test]
+fn concurrent_publication_cannot_skip_recovery_backup_before_retirement() {
+    block_on(async {
+        let (e, s, _) = fixture();
+        e.initialize().await.unwrap();
+        let id = e
+            .upload("race".into(), b"only test bytes", Policy::default())
+            .await
+            .unwrap();
+        let old = e.snapshot().await.unwrap().files[0].chunks[0].shards[0]
+            .key
+            .clone();
+        e.schedule_rotation(&id, "p3", 0, true).await.unwrap();
+        e.run_jobs(0).await.unwrap();
+        e.run_jobs(0).await.unwrap();
+        let verified = s[0].objects.borrow()["catalog.enc"].0.clone();
+        e.run_jobs(0).await.unwrap();
+        let published = s[0].objects.borrow()["catalog.enc"].0.clone();
+        s[0].objects.borrow_mut().get_mut("catalog.enc").unwrap().0 = verified;
+        // run_jobs reads retry candidates, job list, then advance's initial snapshot.
+        // Publish concurrently immediately after that last read, before its reload.
+        *s[0].catalog_swap_after_reads.borrow_mut() = Some((3, published));
+        assert!(matches!(e.run_jobs(0).await, Err(Error::Conflict)));
+        assert!(s[0].objects.borrow().contains_key(&old));
+        assert!(!s[1].objects.borrow().contains_key("recovery/catalog.enc"));
+        e.run_jobs(0).await.unwrap();
+        assert!(s[1].objects.borrow().contains_key("recovery/catalog.enc"));
+        assert!(!s[0].objects.borrow().contains_key(&old));
+        assert_eq!(e.download(&id).await.unwrap(), b"only test bytes");
     });
 }
 #[test]

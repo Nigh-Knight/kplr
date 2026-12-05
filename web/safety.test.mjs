@@ -41,6 +41,7 @@ const intercepted = (url, { method = 'GET', authorization = false, range = false
   return called;
 };
 assert.equal(intercepted('https://app.example/kepler/'), true);
+assert.equal(intercepted('https://app.example/kepler/#library'), true);
 assert.equal(intercepted('https://app.example/kepler/index.html'), true);
 assert.equal(intercepted('https://app.example/kepler/pkg/kplr_wasm_bg.wasm'), true);
 for (const url of ['https://provider.example/objects/file', 'https://app.example/kepler/private.json', 'https://app.example/kepler/objects/a', 'https://app.example/kepler/index.html?token=secret']) assert.equal(intercepted(url), false);

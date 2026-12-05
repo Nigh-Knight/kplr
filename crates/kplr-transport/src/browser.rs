@@ -6,7 +6,7 @@ use reqwest::{
     header::{HeaderMap, HeaderName, HeaderValue},
     StatusCode,
 };
-use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen::{closure::Closure, JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
     AbortController, ReadableStreamDefaultReader, RequestCache, RequestCredentials, RequestInit,
@@ -15,10 +15,40 @@ use web_sys::{
 
 use crate::{config::invalid, map_status, WireResponse, MAX_ERROR_BYTES, MAX_OBJECT_BYTES};
 
-struct AbortOnDrop(AbortController);
+struct AbortOnDrop {
+    controller: AbortController,
+    timer: JsValue,
+    _callback: Closure<dyn FnMut()>,
+}
+impl AbortOnDrop {
+    fn new() -> Result<Self> {
+        let controller = AbortController::new().map_err(js_error)?;
+        let to_abort = controller.clone();
+        let callback = Closure::<dyn FnMut()>::new(move || to_abort.abort());
+        let global = js_sys::global();
+        let set_timeout: Function = Reflect::get(&global, &JsValue::from_str("setTimeout"))
+            .map_err(js_error)?
+            .dyn_into()
+            .map_err(js_error)?;
+        let timer = set_timeout
+            .call2(&global, callback.as_ref(), &JsValue::from_f64(60_000.0))
+            .map_err(js_error)?;
+        Ok(Self {
+            controller,
+            timer,
+            _callback: callback,
+        })
+    }
+}
 impl Drop for AbortOnDrop {
     fn drop(&mut self) {
-        self.0.abort();
+        self.controller.abort();
+        let global = js_sys::global();
+        if let Ok(value) = Reflect::get(&global, &JsValue::from_str("clearTimeout")) {
+            if let Ok(clear) = value.dyn_into::<Function>() {
+                let _ = clear.call1(&global, &self.timer);
+            }
+        }
     }
 }
 
@@ -27,7 +57,7 @@ fn js_error<T>(_: T) -> Error {
 }
 
 pub(crate) async fn execute(request: reqwest::Request) -> Result<WireResponse> {
-    let abort = AbortOnDrop(AbortController::new().map_err(js_error)?);
+    let abort = AbortOnDrop::new()?;
     let init = RequestInit::new();
     init.set_method(request.method().as_str());
     init.set_redirect(RequestRedirect::Error);
@@ -35,7 +65,7 @@ pub(crate) async fn execute(request: reqwest::Request) -> Result<WireResponse> {
     init.set_cache(RequestCache::NoStore);
     init.set_mode(RequestMode::Cors);
     init.set_referrer("");
-    init.set_signal(Some(&abort.0.signal()));
+    init.set_signal(Some(&abort.controller.signal()));
     let headers = web_sys::Headers::new().map_err(js_error)?;
     for (name, value) in request.headers() {
         headers

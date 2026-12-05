@@ -546,6 +546,14 @@ impl Engine {
             .position(|j| j.id == job_id)
             .ok_or(Error::NotFound)?;
         let job = cat.jobs[index].clone();
+        // A concurrent executor may have advanced after the initial read. In particular,
+        // never enter Published retirement without the independent backup above.
+        if job.state != initial_job.state {
+            return Err(Error::Conflict);
+        }
+        if matches!(job.state, JobState::Complete | JobState::Failed) {
+            return Ok(());
+        }
         let f = file(&cat, &job.file_id)?;
         for m in &job.moves {
             let shard = f
@@ -619,7 +627,10 @@ impl Engine {
                         {
                             return Err(Error::Conflict);
                         }
-                        self.store(&job.source)?.delete(&m.old_key).await?;
+                        match self.store(&job.source)?.delete(&m.old_key).await {
+                            Ok(()) | Err(Error::NotFound) => {}
+                            Err(error) => return Err(error),
+                        }
                     }
                 }
                 JobState::Complete

@@ -21,6 +21,8 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== ROOT.origin || url.search || request.headers.has('Authorization') || request.headers.has('Range')) return;
+  // Chromium can retain navigation fragments in service-worker request URLs.
+  url.hash = '';
   const key = url.href === ROOT.href ? INDEX : url.href;
   if (!ALLOWED.has(key)) return;
   event.respondWith(caches.open(CACHE).then(async (cache) => {

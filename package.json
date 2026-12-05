@@ -1,0 +1,8 @@
+{
+  "name": "kplr-browser-checks",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Development-only browser verification; no runtime framework dependencies",
+  "scripts": { "test": "playwright test", "build": "bash scripts/build-web.sh" },
+  "devDependencies": { "@playwright/test": "1.58.2", "@axe-core/playwright": "4.11.1" }
+}
