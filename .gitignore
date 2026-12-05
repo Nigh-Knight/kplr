@@ -10,6 +10,8 @@
 /.impeccable/mocks/
 /.impeccable/config.local.json
 /result
+__pycache__/
+*.pyc
 *.log
 .env
 .env.*
