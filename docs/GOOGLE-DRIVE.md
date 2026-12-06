@@ -7,7 +7,7 @@ User selected Google Drive as the first real PWA source. This is an implementati
 1. [x] Core can reserve provider-native object IDs before upload and before durable rotation scheduling. Default local/S3 paths are unchanged. IDs survive retry/restart; unsafe returned keys are rejected. Workspace tests and strict clippy pass.
 2. [x] Bounded native/browser Drive adapter with fixed Google origins, redacted errors, scoped kplr objects, stable IDs and fail-closed conditional updates. Eight new local HTTP tests pass, including actual Core multichunk upload/verify/reopen/recovery. Native and WASM-target strict clippy pass. This does not qualify Google live behavior.
 3. [x] Reserve a library plan before creating its folder; idempotent same-ID folder creation; thin WASM Drive session/qualification bridge. Nine local Drive HTTP tests now pass; all 59 workspace tests and WASM-target clippy pass.
-4. [ ] PWA Google authorization, connection qualification, create/open library, recovery-kit reconnect and token-expiry handling.
+4. [x] PWA Google authorization, explicit qualification consent, prepare/save-kit/create, fresh-page prepared-kit completion, kit reopening, authorization cancellation and token-expiry handling. Five browser scenarios pass (four synthetic Google/real WASM scenarios plus existing real local-service regression). Google sign-in and API responses were intercepted, not authenticated live.
 5. [ ] Actual account-backed disposable readback/conflict tests and real browser-origin checks with user approval.
 
 ## Evidence and decisions
@@ -36,6 +36,14 @@ User selected Google Drive as the first real PWA source. This is an implementati
 `DriveConfig` contains only durable folder/catalog/recovery IDs; access tokens enter `DriveStore::new` separately and are not serializable config fields. A fixed Google API origin is used in production (the local override is test-only). Native and browser execution reuse the existing bounded/timeout/no-redirect transport. Metadata is validated against private kplr markers, expected role and parent before mutation. Reads compare metadata ETags around a conditional media read to reject torn versions. File-object writes are immutable; unconditional writes and catalog deletion are rejected.
 
 `qualify()` requires caller/user consent: it creates a fresh probe, verifies duplicate-ID rejection, updates with the current ETag, requires stale ETag rejection with 412 and exact unchanged readback, then deletes only that marked probe. A cleanup failure keeps the gate closed and reports a pending probe. In-session cancellation retains the probe ID for retry; closing the process/browser can leave that small orphan, which must be disclosed by the UI. A successful mock or another project's live report is not our account qualification.
+
+## Browser flow and verified boundary
+
+Choose Google Drive from Connections. Load Google's official GIS script only after clicking; then Authorize opens the Google-hosted account popup. Scope is `drive.file`, with no client secret and no broad Drive access. The public web OAuth client ID must be registered for the actual origin. A new library reserves IDs first; the UI requires a downloaded/confirmed independent key kit before creating its dedicated folder and encrypted catalog. Importing that prepared kit after reload offers an explicit finish-creation option, always using the same IDs/key. Existing kit reopening authenticates/decrypts the catalog before a disposable qualification mutation.
+
+A Drive kit includes the key, public client ID and folder/catalog IDs, never the access token. OAuth tokens stay in memory; expiry stops further session operations and requires authorization again. There is no backend refresh-token service. The service worker never caches Google script/API responses. The first Drive configuration is one provider with single-copy uploads and **no independent catalog recovery copy**; resilient policy selection is disabled. Multiple Drive accounts/mixed-provider placement and native CLI Drive kit consumption are not integrated yet.
+
+`web/google-drive-setup.html` is the in-app setup guide. Tests use intercepted GIS and Google-shaped responses with the actual release WASM: create/save/reload/finish, upload/verify/exact download, token-free export, reopen, rejected authorization, cancelled popup, expiry, and fail-closed stale-write protection. The existing real loopback-service browser scenario still passes. Asset allowlist/provenance tests and JS kit/safety assertions pass. These are not real Google consent, token, CORS, conditional-write or quota verification.
 
 ## Approval boundaries
 

@@ -1,5 +1,9 @@
 import { defineConfig } from '@playwright/test';
 
+const port = Number(process.env.KPLR_TEST_PORT || 14173);
+if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid KPLR_TEST_PORT');
+const baseURL = `http://127.0.0.1:${port}`;
+
 export default defineConfig({
   testDir: './tests/browser',
   timeout: 120_000,
@@ -8,7 +12,7 @@ export default defineConfig({
   workers: 1,
   reporter: 'list',
   use: {
-    baseURL: 'http://127.0.0.1:14173',
+    baseURL,
     headless: true,
     launchOptions: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
       ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : {},
@@ -17,8 +21,8 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   webServer: {
-    command: 'python3 scripts/serve-web.py --port 14173',
-    url: 'http://127.0.0.1:14173',
+    command: `python3 scripts/serve-web.py --port ${port}`,
+    url: baseURL,
     reuseExistingServer: false,
   },
 });

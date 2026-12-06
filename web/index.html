@@ -78,13 +78,27 @@
         <div class="page-heading"><div><h1 id="connect-heading"><span class="sr-only">Connect your storage</span><img class="section-title" src="./materials/connect-title.png" alt=""></h1><p class="subtitle">Your key. Your providers. One library.</p></div></div>
         <p id="connection-replacement" class="notice warning" hidden>Connecting replaces this session only after the new connection succeeds. Export your current recovery kit first.</p>
         <form id="connect-form" autocomplete="off">
-          <label>Connection method<select id="connect-method"><option value="kit">Open a recovery kit</option><option value="dev">Local development store</option><option value="s3">S3-compatible storage</option></select></label>
+          <label>Connection method<select id="connect-method"><option value="google">Google Drive</option><option value="kit" selected>Open a recovery kit</option><option value="dev">Local development store</option><option value="s3">S3-compatible storage</option></select></label>
           <div id="connect-kit" class="form-section"><label>Recovery kit file<input id="kit-file" type="file" accept=".json,application/json"></label><p class="caption">A kplr connection JSON file. Read into memory only; never uploaded as a file.</p><div id="kit-preview" class="kit-preview" aria-live="polite"></div></div>
-          <label>What would you like to do?<select id="connect-intent"><option value="open">Open an existing library</option><option value="create" disabled>Create a new library</option><option value="restore">Restore a missing catalog from its recovery copy</option></select></label>
+          <label>What would you like to do?<select id="connect-intent"><option value="open">Open an existing library</option><option value="create" disabled>Create a new library</option><option value="restore">Restore a missing catalog from its recovery copy</option><option value="finish" disabled>Finish creating a prepared Drive library</option></select></label>
           <div id="connect-manual" hidden>
             <div id="connect-dev" class="form-section" hidden><p class="notice warning">Development only. All four stores may share one disk. Their failure domains are simulated, not independent durability. Keep your originals.</p><label>Local service address<input id="dev-url" type="url" value="http://127.0.0.1:8787" spellcheck="false"></label><p class="caption">Start the isolated local dev service first. On a phone, loopback means the phone itself—not your laptop.</p></div>
             <div id="connect-s3" class="form-section" hidden><p class="evidence">Primary and recovery catalogs currently require Cloudflare R2 endpoints with region “auto”; other S3-compatible providers can hold file pieces. Browser CORS must allow signed requests and expose ETag. Compatibility is not verified durability. Resilient uploads need three independent failure domains.</p><div id="s3-providers"></div><button id="add-provider" type="button" class="secondary">Add provider</button><div class="field-pair"><label>Primary catalog provider<select id="primary-provider"></select></label><label>Recovery-copy provider<select id="recovery-provider"></select></label></div></div>
             <label id="key-label">Vault key (64 hexadecimal characters)<input id="vault-key" type="password" autocomplete="off" spellcheck="false" maxlength="64"></label><p id="key-help" class="caption">Use the original key. A different key cannot open your library.</p>
+          </div>
+          <div id="google-connection" class="form-section" hidden>
+            <h2>Google Drive authorization</h2>
+            <p class="evidence">Connect a new kplr library, not your existing legacy catalog or arbitrary Drive files. This first Drive connection is single-copy storage with no independent catalog backup. Keep your originals.</p>
+            <label>Google web OAuth client ID<input id="google-client-id" type="text" autocomplete="off" spellcheck="false" placeholder="…apps.googleusercontent.com"></label>
+            <p class="caption">Register a web client and enable the Drive API first. Authorize this site's exact origin. No client secret is used. <a href="./google-drive-setup.html" target="_blank" rel="noopener">Setup instructions</a></p>
+            <div class="actions"><button id="google-load" type="button" class="secondary">Load Google sign-in</button><button id="google-authorize" type="button" class="secondary" disabled>Authorize Google Drive</button></div>
+            <p id="google-auth-state" role="status" class="caption">Not authorized. Google code loads only after you choose.</p>
+            <label class="check"><input id="google-write-consent" type="checkbox"><span>I approve creating, updating and deleting one fresh disposable test object to check write safety. An interruption may leave a small test object. Creating a new library also creates a dedicated folder and encrypted catalog.</span></label>
+            <div id="google-plan" hidden>
+              <p class="notice warning">Your library identity is reserved, but the library has not been confirmed. Save this recovery kit before creating anything. It contains your encryption key, not your Google access token.</p>
+              <button id="google-plan-export" type="button" class="secondary">Download prepared Drive kit</button>
+              <label class="check"><input id="google-plan-confirm" type="checkbox"><span>I saved this prepared kit in a trusted independent location and can read it.</span></label>
+            </div>
           </div>
           <label class="check"><input id="connection-consent" type="checkbox" required><span>I trust these endpoints and understand that credentials are kept only for this session.</span></label>
           <div class="actions"><button id="connect-submit" type="submit" class="primary">Open library</button><a href="#library" class="button quiet">Back to library</a></div>

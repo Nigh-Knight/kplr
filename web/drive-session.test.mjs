@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import { validateDriveKit, exportConnection, assertDriveAuthorization, driveViewConfig } from './drive-session.js';
+import { validGoogleClientId, DRIVE_SCOPE } from './google-auth.js';
+const client = 'synthetic-client-123.apps.googleusercontent.com';
+const raw = {format:1,kind:'google-drive',client_id:client,key:'ab'.repeat(32),drive:{folder_id:'folder_12345',catalog_id:'catalog_12345',recovery_id:null},access_token:'DO_NOT_EXPORT',refresh_token:'DO_NOT_EXPORT'};
+assert.equal(DRIVE_SCOPE,'https://www.googleapis.com/auth/drive.file');
+assert(validGoogleClientId(client));
+assert(!validGoogleClientId('https://evil.invalid'));
+const kit = validateDriveKit(raw);
+assert(!JSON.stringify(exportConnection(driveViewConfig(kit))).includes('DO_NOT_EXPORT'));
+assert.deepEqual(exportConnection(driveViewConfig(kit)),kit);
+assert.equal(driveViewConfig(kit).providers.length,1);
+for(const drive of [{folder_id:'../bad',catalog_id:'catalog_12345'}, {folder_id:'same_12345',catalog_id:'same_12345'}, {...raw.drive,recovery_id:'unsupported_12345'}]) assert.throws(()=>validateDriveKit({...raw,drive}));
+assert.throws(()=>assertDriveAuthorization(null,client));
+assert.throws(()=>assertDriveAuthorization({clientId:client,expiresAt:Date.now()-1},client));
+assert.throws(()=>assertDriveAuthorization({clientId:'wrong',expiresAt:Date.now()+5000},client));
+assertDriveAuthorization({clientId:client,expiresAt:Date.now()+5000},client);
+console.log('Drive kit whitelisting, one-domain view, token exclusion, client validation and expiry checks passed.');

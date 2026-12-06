@@ -1,5 +1,7 @@
 import { MAX_FILE_BYTES, UserError, safeFilename, validateConfig, devConfig, errorText, providerIds, healthLabel, fileIcon } from './safety.js';
 import { ICONS } from './icon-map.js';
+import { loadGoogleIdentity, authorizeGoogle } from './google-auth.js';
+import { validateDriveKit, driveViewConfig, exportConnection, assertDriveAuthorization } from './drive-session.js';
 
 
 const $ = (id) => document.getElementById(id);
@@ -7,6 +9,12 @@ const state = { runtime: null, vault: null, config: null, catalog: null, busy: f
 const routes = ['library', 'providers', 'jobs', 'settings', 'connect'];
 let dialogOpener = null;
 let providerNumber = 0;
+let googleAuth = null;
+let googleReady = false;
+let googleExpiryTimer;
+let drivePlanDownloaded = false;
+let driveCandidate = null;
+let driveCandidateIdentity = null;
 
 function el(tag, text, className) {
   const element = document.createElement(tag);
@@ -45,6 +53,7 @@ function providerName(id) { return state.config?.providers.find((p) => p.id === 
 function currentFile(id) { return state.catalog?.files.find((f) => f.id === id); }
 function requireSession() {
   if (!state.vault) throw new UserError('Connect a library first.');
+  if (state.config?.kind === 'google-drive') assertDriveAuthorization(googleAuth, state.config.client_id);
   if (!navigator.onLine) throw new UserError('You’re offline. Reconnect before reading or changing remote storage.');
 }
 
@@ -125,7 +134,7 @@ function route() {
 function updateSessionControls() {
   const connected = Boolean(state.vault);
   $('refresh').hidden = !connected;
-  $('lock').hidden = !connected && !state.draft;
+  $('lock').hidden = !connected && !state.draft && !googleAuth && !state.config;
   $('upload-open').hidden = !connected;
   $('welcome').hidden = connected;
   $('library-connected').hidden = !connected;
@@ -135,6 +144,8 @@ function updateSessionControls() {
   $('restore').disabled ||= !state.config?.recovery;
   $('upload-open').disabled = state.busy || !state.catalog;
   $('connect-submit').disabled = state.busy || !state.runtime || ($('connect-method').value === 'kit' && !state.kit);
+  $('google-authorize').disabled = state.busy || !googleReady;
+  if (isDriveConnection()) $('connect-submit').disabled ||= !googleAuth || googleAuth.expiresAt <= Date.now();
   const kind = state.config?.providers.every((p) => p.kind === 'dev') ? 'Development' : 'Connected';
   $('session-state').textContent = !connected ? 'Not connected' : !navigator.onLine ? 'Offline · session open' : state.stale ? 'Connection needs attention' : kind;
   $('kit-status').textContent = state.kitExported ? 'You confirmed an independent, readable recovery kit. Keep it private.' : state.kitDownloaded ? 'Download requested. Confirm the kit actually saved and is readable; a download request alone is not evidence.' : 'No kit exported this session. Save it before you lock or reload.';
@@ -199,7 +210,7 @@ function renderProviders() {
     name.prepend(icon('storage'));
     header.append(name, el('span', provider.kind === 'dev' ? 'Local · simulated durability' : 'Live verification pending', 'status'));
     const roles = [provider.id === state.config.primary ? 'Primary catalog' : '', provider.id === state.config.recovery ? 'Recovery copy' : ''].filter(Boolean);
-    section.append(header, el('p', `${provider.kind === 'dev' ? 'Development object store' : 'S3-compatible'} · ${roles.join(' + ') || 'File storage'}`, 'muted'), el('p', `Failure domain: ${provider.failure_domain}. ${provider.kind === 'dev' ? 'A label simulates separation; these stores can share one disk.' : 'Independence is configured, not automatically proven.'}`, 'caption'));
+    section.append(header, el('p', `${provider.kind === 'dev' ? 'Development object store' : provider.kind === 'drive' ? 'Google Drive · single-copy' : 'S3-compatible'} · ${roles.join(' + ') || 'File storage'}`, 'muted'), el('p', `Failure domain: ${provider.failure_domain}. ${provider.kind === 'dev' ? 'A label simulates separation; these stores can share one disk.' : 'Independence is configured, not automatically proven.'}`, 'caption'));
     section.append(el('p', provider.id === state.config.primary && state.refreshed ? `Catalog last read ${date(state.refreshed)}${state.stale ? '; latest refresh failed' : ''}. File health requires separate readback.` : 'Reachability, authorization and capacity are not independently measured. Verify affected files for actual recovery evidence.', 'caption'));
     const affected = (state.catalog?.files || []).filter((file) => providerIds(file).includes(provider.id));
     const related = el('div', null, 'provider-files');
@@ -364,6 +375,9 @@ function openUpload() {
     label.append(input, el('span', `${provider.label} · ${provider.failure_domain}`));
     target.append(label);
   }
+  const singleDrive = state.config.kind === 'google-drive';
+  $('redundancy').querySelector('[value="resilient"]').disabled = singleDrive;
+  if (singleDrive) $('redundancy').value = 'single';
   $('upload-error').hidden = true;
   updatePolicy();
   showDialog($('upload-dialog'));
@@ -415,18 +429,28 @@ function updateProviderChoices() {
   if ([...$('primary-provider').options].some((option) => option.value === primary)) $('primary-provider').value = primary;
   if ([...$('recovery-provider').options].some((option) => option.value === recovery)) $('recovery-provider').value = recovery;
 }
+function isDriveConnection() { return $('connect-method').value === 'google' || ($('connect-method').value === 'kit' && state.kit?.kind === 'google-drive'); }
 function updateConnectionForm() {
   const method = $('connect-method').value;
+  const drive = isDriveConnection();
+  $('google-connection').hidden = !drive;
+  $('connect-intent').querySelector('[value="restore"]').disabled = drive;
+  $('connect-intent').querySelector('[value="finish"]').disabled = !drive || method !== 'kit';
+  if (!drive && $('connect-intent').value === 'finish') $('connect-intent').value = 'open';
+  if (drive && $('connect-intent').value === 'restore') $('connect-intent').value = 'open';
+  if (method === 'google') $('connect-intent').value = 'create';
+  $('connect-intent').disabled = method === 'google';
+  $('google-plan').hidden = method !== 'google' || state.draft?.kind !== 'google-drive';
   $('connect-intent').querySelector('[value="create"]').disabled = method === 'kit';
   if (method === 'kit' && $('connect-intent').value === 'create') $('connect-intent').value = 'open';
   const create = $('connect-intent').value === 'create';
   $('connect-kit').hidden = method !== 'kit';
-  $('connect-manual').hidden = method === 'kit';
+  $('connect-manual').hidden = method === 'kit' || method === 'google';
   $('connect-dev').hidden = method !== 'dev';
   $('connect-s3').hidden = method !== 's3';
   $('vault-key').readOnly = create;
   $('key-help').textContent = create ? 'A new cryptographic key is generated when you connect. Save the resulting recovery kit; kplr cannot reset this key.' : 'Use the original key. A different key cannot open your library.';
-  $('connect-submit').textContent = create ? 'Create library' : $('connect-intent').value === 'restore' ? 'Restore & open library' : 'Open library';
+  $('connect-submit').textContent = method === 'google' ? (state.draft?.kind === 'google-drive' ? 'Create prepared Drive library' : 'Prepare new Drive library') : drive ? ($('connect-intent').value === 'finish' ? 'Finish prepared Drive library' : 'Check writes & open Drive library') : create ? 'Create library' : $('connect-intent').value === 'restore' ? 'Restore & open library' : 'Open library';
   updateSessionControls();
 }
 function clearConnectionSecrets() {
@@ -444,6 +468,7 @@ $('connect-form').addEventListener('submit', (event) => {
   event.preventDefault();
   if (state.config && !state.kitExported && !window.confirm('Replace this session without a confirmed saved recovery kit? The old key will be forgotten after the new connection succeeds. Cancel to export and confirm your current kit first.')) return;
   const method = $('connect-method').value;
+  if (isDriveConnection()) { connectDrive(); return; }
   const intent = $('connect-intent').value;
   const kit = state.kit;
   const base = $('dev-url').value.trim();
@@ -501,6 +526,94 @@ $('connect-form').addEventListener('submit', (event) => {
   });
 });
 
+$('google-load').addEventListener('click', () => run('Loading Google authorization…', async () => {
+  await loadGoogleIdentity(); googleReady = true;
+  $('google-auth-state').textContent = 'Google sign-in loaded. Press Authorize to choose your account.';
+}));
+$('google-authorize').addEventListener('click', () => {
+  const clientId = $('google-client-id').value.trim();
+  if (state.config?.kind === 'google-drive' && !state.kitExported && !window.confirm('Reauthorization forgets the current Drive session. Save its recovery kit first. Continue?')) return;
+  // Synchronous request preserves the user gesture required by Google popups.
+  const authorization = authorizeGoogle(clientId);
+  run('Waiting for Google authorization…', async () => {
+    const auth = await authorization;
+    if (driveCandidate?.drive_probe_pending()) message('The previous authorization has a possible leftover disposable probe. Its cleanup handle cannot carry across accounts; inspect only kplr test objects if cleanup is needed.', 'warning');
+    if (state.config?.kind === 'google-drive') {
+      state.vault?.free(); state.vault = null; state.catalog = null;
+    }
+    driveCandidate?.free(); driveCandidate = null;
+    googleAuth = auth;
+    clearTimeout(googleExpiryTimer);
+    googleExpiryTimer = setTimeout(() => {
+      googleAuth = null;
+      $('google-auth-state').textContent = 'Authorization expired. Reauthorize, then open your recovery kit again. No writes were retried.';
+      if (state.config?.kind === 'google-drive') { state.stale = true; message('Google authorization expired. Reconnect with your recovery kit before continuing.', 'warning'); }
+      updateSessionControls();
+    }, Math.max(0, auth.expiresAt - Date.now()));
+    $('google-auth-state').textContent = `Authorized until approximately ${date(auth.expiresAt)}. This is not file-recovery evidence.`;
+    render();
+  });
+});
+$('google-plan-export').addEventListener('click', () => {
+  if (state.draft?.kind !== 'google-drive') return;
+  downloadBlob(JSON.stringify(exportConnection(state.draft), null, 2), 'kplr-drive-prepared-kit.json', 'application/json');
+  drivePlanDownloaded = true;
+});
+function connectDrive() {
+  const preparing = $('connect-method').value === 'google';
+  const creating = preparing || $('connect-intent').value === 'finish';
+  run(creating ? 'Preparing Google Drive library…' : 'Checking Google Drive connection…', async () => {
+    if (!navigator.onLine || !state.runtime) throw new UserError('Connect to the network and wait for the file engine.');
+    const clientId = preparing ? $('google-client-id').value.trim() : state.kit?.client_id;
+    assertDriveAuthorization(googleAuth, clientId);
+    if (!$('google-write-consent').checked) throw new UserError('Approve the disposable write-safety check before continuing.');
+    let kit = preparing ? state.draft : state.kit;
+    if (preparing && kit?.kind !== 'google-drive') {
+      const drive = JSON.parse(await state.runtime.plan_drive_library(googleAuth.token));
+      kit = validateDriveKit({format:1, kind:'google-drive', client_id:clientId, key:state.runtime.new_key(), drive});
+      state.draft = kit; drivePlanDownloaded = false; $('google-plan-confirm').checked = false;
+      $('google-plan').hidden = false;
+      updateConnectionForm();
+      message('Identity reserved. Download and confirm the prepared recovery kit before creating the library. No folder or catalog has been created.');
+      return;
+    }
+    kit = validateDriveKit(kit);
+    if (preparing && (kit.client_id !== clientId || !drivePlanDownloaded || !$('google-plan-confirm').checked)) throw new UserError('Save and confirm the prepared kit. Its OAuth client must match this authorization.');
+    const identity = JSON.stringify(kit);
+    if (driveCandidate && driveCandidateIdentity !== identity) {
+      if (driveCandidate.drive_probe_pending()) throw new UserError('A previous connection has a pending disposable probe. Retry that same kit before switching, or lock and review the possible leftover in Drive.');
+      driveCandidate.free(); driveCandidate = null;
+    }
+    if (!driveCandidate) {
+      driveCandidate = state.runtime.Vault.from_drive(JSON.stringify(kit.drive), kit.key, googleAuth.token);
+      driveCandidateIdentity = identity;
+    }
+    const candidate = driveCandidate;
+    try {
+      if (creating) await candidate.create_drive_folder();
+      // Authenticate/decrypt an existing catalog BEFORE creating any qualification probe.
+      let catalog = creating ? null : JSON.parse(await candidate.snapshot());
+      try { await candidate.qualify_drive(); }
+      catch (error) { throw new UserError(`Drive write-safety check did not complete successfully. Catalog writes remain disabled. ${errorText(error)}`); }
+      if (creating) {
+        try { await candidate.initialize(); }
+        catch (error) { if (error?.name !== 'Conflict') throw error; }
+        catalog = JSON.parse(await candidate.snapshot());
+      }
+      state.vault?.free(); state.vault = candidate; driveCandidate = null;
+      state.config = driveViewConfig(kit); state.catalog = catalog; state.refreshed = Date.now(); state.stale = false;
+      state.kitDownloaded = creating; state.kitExported = creating; $('kit-confirm').checked = creating;
+      state.draft = null; $('google-plan').hidden = true; $('draft-kit').hidden = true;
+      state.diagnostics = null; $('diagnostics-area').hidden = true; $('diagnostics-text').textContent = '';
+      clearConnectionSecrets(); render(); location.hash = 'library';
+      message('Drive library opened and the session write check passed. Single-copy storage; no independent catalog backup. Keep originals and your recovery kit.');
+    } catch (error) {
+      const pending = candidate.drive_probe_pending();
+      throw new UserError(`${errorText(error)} ${pending ? 'A disposable probe may remain; retry this connection to attempt cleanup. Closing the page loses its cleanup handle.' : ''} ${creating ? 'Keep the prepared recovery kit; the dedicated library folder may already exist. Retry with the same plan, never discard its key.' : 'No existing file objects were intentionally changed by the check.'}`);
+    }
+  });
+}
+
 $('upload-form').addEventListener('submit', (event) => {
   event.preventDefault();
   const files = [...$('upload-files').files];
@@ -549,19 +662,23 @@ $('kit-file').addEventListener('change', async () => {
   state.kit = null;
   $('connection-consent').checked = false;
   $('kit-preview').replaceChildren();
-  updateSessionControls();
+  updateConnectionForm();
   if (!file) return;
   try {
     if (file.size > 262144) throw new UserError('Choose a recovery kit smaller than 256 KiB.');
     let raw;
     try { raw = JSON.parse(await file.text()); } catch { throw new UserError('This is not a valid JSON recovery kit.'); }
     if ($('kit-file').files[0] !== file) return;
-    const config = validateConfig(raw);
+    const config = raw.kind === 'google-drive' ? validateDriveKit(raw) : validateConfig(raw);
     $('kit-preview').append(el('p', 'Review the destinations before sending any credentials:', 'warning-text'));
-    for (const provider of config.providers) {
+    if (config.kind === 'google-drive') {
+      $('kit-preview').append(el('p', `Google Drive only · folder ${config.drive.folder_id} · fresh Google authorization required`, 'caption'));
+      $('google-client-id').value = config.client_id;
+    } else for (const provider of config.providers) {
       $('kit-preview').append(el('p', `${provider.label} · ${provider.endpoint}${provider.bucket ? ` · bucket ${provider.bucket}` : ''}`, 'caption'));
     }
     state.kit = config;
+    updateConnectionForm();
   } catch (error) {
     $('kit-preview').append(el('p', errorText(error), 'warning-text'));
   }
@@ -572,7 +689,7 @@ $('connect-intent').addEventListener('change', updateConnectionForm);
 $('add-provider').addEventListener('click', () => { if (providerForms().length < 16) addProvider(); });
 $('export-kit').addEventListener('click', () => {
   if (!state.config) return;
-  downloadBlob(JSON.stringify(state.config, null, 2), 'kplr-recovery-kit.json', 'application/json');
+  downloadBlob(JSON.stringify(exportConnection(state.config), null, 2), 'kplr-recovery-kit.json', 'application/json');
   state.kitDownloaded = true;
   updateSessionControls();
   message('Recovery-kit download requested. It contains plaintext secrets. Confirm it saved, then keep it in an independent, trusted location.');
@@ -582,7 +699,7 @@ $('kit-confirm').addEventListener('change', () => {
   updateSessionControls();
 });
 const draftKit = action('Download attempted recovery kit', () => {
-  if (state.draft) downloadBlob(JSON.stringify(state.draft, null, 2), 'kplr-attempted-recovery-kit.json', 'application/json');
+  if (state.draft) downloadBlob(JSON.stringify(exportConnection(state.draft), null, 2), 'kplr-attempted-recovery-kit.json', 'application/json');
 });
 draftKit.id = 'draft-kit';
 draftKit.hidden = true;
