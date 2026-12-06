@@ -64,6 +64,12 @@ Dev requests `GET/PUT/DELETE {endpoint}/objects/{key}`, ETag, If-Match, If-None-
 `await init()`, `new_key()->string hex`.
 `new Vault(config_json)`; methods async `initialize()`, `snapshot()->JSON string`, `upload(name, Uint8Array, policy_json)->id`, `download(id)->Uint8Array`, `verify(id)->JSON`, `rename(id,name)`, `schedule_rotation(id,dest,due_ms,retire)->id`, `run_jobs()->number`, `retry_job(id)`, `backup_catalog()`, `restore_catalog()`, `diagnostics()->JSON`. `now_ms` in JS Date.now. Config never saved to local/session storage; export only by explicit recovery kit download. Worker possible after baseline works. JS renders textContent, not untrusted innerHTML. No API-returned HTML rendering or automatic navigation to provider URLs.
 
+## Google Drive session boundary (experimental)
+
+Separate from dev/S3 `ConnectionConfig`: `DriveConfig { folder_id, catalog_id, recovery_id }` contains no tokens. `DriveStore::new(config, access_token)` receives session authorization separately. `plan_library(token)` reserves folder/catalog IDs without creating content; `create_folder()` creates/validates the reserved marked folder; `qualify()` performs an explicitly consented fresh disposable conditional-write probe. Write authorization is in-memory per store instance, never a trusted serialized boolean. Reads validate role/parent/private app markers and consistent ETag before/after media. All Google URLs are fixed in Rust production code.
+
+WASM exports `plan_drive_library(token)`, `Vault.from_drive(config_json, key, token)`, `create_drive_folder()`, `qualify_drive()`, `drive_probe_pending()`. Existing Engine methods remain the same. First browser Drive kit is `{format:1, kind:"google-drive", client_id, key, drive:{folder_id,catalog_id,recovery_id:null}}`; tokens and UI-only provider descriptors are excluded by a whitelist. Native CLI Drive-kit consumption is not yet integrated. The single account is one failure domain and single-copy only, with no independent catalog recovery copy.
+
 ## Native commands
 
 `kplr dev-server --data .dev/store --port 8787` loopback object service only.

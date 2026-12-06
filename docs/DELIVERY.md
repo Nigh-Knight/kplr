@@ -20,14 +20,14 @@ Status is evidence, not aspiration. This branch is a locally tested first releas
 
 ## Verified locally
 
-- `cargo test --workspace --locked`: Core 11 integration tests, transport 17, CLI unit/component and binary tests, plus all workspace tests passed.
+- `cargo test --workspace --locked`: 59 tests passed: Core 1 crypto + 12 integration, transport 26 (including 9 Drive local HTTP tests), CLI 18 unit/component + 2 binary tests.
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`: passed.
 - `cargo fmt --all -- --check` and `git diff --check`: passed.
 - `python3 crates/kplr-cli/tests/terminal_smoke.py target/debug/kplr`: standard fallback and simulated Kitty detection passed, including navigation, resize, alternate-screen restoration, and terminal cleanup.
 - `cargo test --locked --manifest-path crates/kplr-legacy/Cargo.toml`: 1 library, 2 CLI, 15 integration tests passed.
-- `nix develop --command bash scripts/build-web.sh`: release WASM link and 11-asset bundle allowlist/credential-pattern check passed.
-- `node web/safety.test.mjs`: passed.
-- `nix develop --command npx playwright test`: one real browser scenario passed against the actual Rust loopback dev service, covering PWA ↔ CLI shared catalog, exact recovery, rotation, catalog backup, missing-piece degraded evidence, widths 320/390/768/1440, axe checks, offline/reconnect, and shell-only cache assertions.
+- `nix develop --command bash scripts/build-web.sh`: release WASM link and 96-asset bundle allowlist/credential-pattern check passed.
+- `node web/safety.test.mjs`, `node web/drive-session.test.mjs`, and 3 public-asset integrity tests: passed.
+- `KPLR_TEST_PORT=14174 nix develop --command npx playwright test`: 5 scenarios passed. Existing real Rust loopback flow retains PWA ↔ CLI recovery/rotation, responsive/axe/offline checks. Four Drive scenarios use real WASM with intercepted synthetic Google responses: prepared-kit/reload completion, exact recovery, kit/token exclusion, expiry, cancellation, rejected-token reauthorization, and fail-closed stale-write checks. No live Google requests were made.
 - `nix build --no-link`: passed for the native package.
 
 All test data used disposable temporary directories or synthetic fixtures. No personal catalog, private file listing, provider secret, account mutation, live upload, deployment, or paid resource was used.
@@ -45,7 +45,7 @@ All test data used disposable temporary directories or synthetic fixtures. No pe
 
 - Whole-file Core/WASM API is capped at 32 MiB; large-file streaming/range workflows are not implemented.
 - Development providers simulate four failure domains on one disk and are not archival redundancy.
-- The current remote catalog primary/recovery policy only accepts dev or Cloudflare R2 endpoint shapes; other S3-compatible endpoints are blob-only until conditional CAS semantics are qualified.
+- S3 catalog primary/recovery policy accepts dev or Cloudflare R2 endpoint shapes; other S3-compatible endpoints are blob-only. The experimental separate Drive session adapter requires an explicit disposable CAS probe on every authorization session. Authenticated Google behavior and real GIS/CORS integration remain unverified. First Drive UI is one-account/single-copy with no independent catalog backup; CLI Drive kit integration/mixed-provider configuration remain unfinished.
 - No automatic local source deletion; no recipient-facing viewer; no secret persistence in browser storage; no full-library offline mirror.
 - No provider capacity discovery/OAuth refresh, registered module heartbeats, policy-driven recurring expiry rules, or orphan-object cleanup. Failed uploads/CAS conflicts may leave unreferenced objects, intentionally retained rather than risking deletion. Rotation jobs execute automatically when due under `run --watch`, but users currently schedule them explicitly.
 - Native upload currently exposes confidentiality/redundancy flags; importance/replaceability/placement control is available in Core/PWA, not all CLI/TUI actions. TUI upload and provider-editing forms are not implemented; use CLI upload and explicitly selected configuration/reconnect.

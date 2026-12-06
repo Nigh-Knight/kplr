@@ -1,5 +1,18 @@
 # Verification record
 
+## Google Drive functional increments (current)
+
+- `603f916`: Core native ID allocation/checkpoint test; retry/restart never reallocates a rotation destination.
+- `e7b5f0b`: fixed-origin, bounded Drive transport; private marker/parent/role validation, exact metadata/media version checks, redacted errors, token-free durable config, conditional writes and explicit fresh-probe qualification.
+- `333a7c7`: reserve IDs before content creation, idempotent same-folder setup, thin WASM session/qualification methods.
+- `af372c9`, `506c711`: PWA Google authorization/create/open/prepared-kit completion, token-free kit export, cancellation/expiry/rejected-token reconnect. GIS script is user-loaded from Google, never bundled or cached.
+
+Current checks: 59 workspace tests (Core13, transport26, CLI20); native and WASM-target strict clippy; release WASM build; JS safety/Drive-kit assertions; 3 public-asset integrity checks; 5 browser scenarios. Drive tests use local HTTP fixtures or intercepted Google-shaped responses with actual Rust/WASM, not authenticated Google. The real loopback dev-service browser scenario also passes. Browsers run on alternate test port14174 without disturbing an existing preview on14173. Bundle96 explicitly allowed files, approximately2.38MB.
+
+No Google OAuth client was registered, no account authorized, no live upload/readback/delete, no actual Pages-origin CORS verification or deployment. In-app guide: `web/google-drive-setup.html`. Full approval/evidence boundary: `docs/GOOGLE-DRIVE.md`.
+
+## Earlier rebuild baseline (historical counts)
+
 All commands below ran in `/home/kepler/Projects/kplr` on branch `rebuild`, against synthetic or disposable local state. The archive, installed CLI, personal catalog, secrets, live provider accounts, and Cloudflare deployment were not used.
 
 ## Rust workspace

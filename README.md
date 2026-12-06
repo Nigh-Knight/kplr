@@ -7,7 +7,7 @@ This `rebuild` branch is a working first release for isolated development and se
 ## What is implemented
 
 - `crates/kplr-core`: AES-256-GCM envelopes, SHA-256 integrity, 1 MiB chunks, resilient 2-data + 1-parity Reed–Solomon or single-copy policy, encrypted CAS catalog, recovery catalog copy, redacted diagnostics, and durable safe rotation with retry checkpoints.
-- `crates/kplr-transport`: bounded native HTTP and browser Fetch object stores, conditional writes, redirect rejection, no-store browser requests, S3 path-style SigV4, and explicit configuration validation. Cloudflare R2 is the currently qualified catalog CAS target by configuration policy; no live account test has been run.
+- `crates/kplr-transport`: bounded native HTTP and browser Fetch object stores, conditional writes, redirect rejection, no-store browser requests, S3 path-style SigV4, and explicit configuration validation. Cloudflare R2 is the accepted S3 catalog target by configuration policy. The experimental Google Drive adapter adds native IDs, scoped metadata checks and a per-session disposable conditional-write qualification gate. No live account test has been run.
 - `crates/kplr-cli`: one `kplr` binary with non-interactive commands, a five-view ratatui TUI, and an isolated loopback development object service.
 - `crates/kplr-wasm` + `web/`: a real WASM Core bridge and tactile graphite/brushed-metal responsive PWA with connection/recovery-kit flows, policy-controlled upload, metadata-first library browsing, exact recovery, verification, jobs, diagnostics, catalog backup/restore, offline shell, and reconnect states.
 - `crates/kplr-legacy`: a separate, read-only synthetic-fixture recovery tool for documented legacy SQLite exports and locally prepared fragments. It never migrates, deletes, or opens personal state automatically.
@@ -59,6 +59,14 @@ python3 scripts/serve-web.py --port 14173
 
 Open **http://127.0.0.1:14173** in your laptop browser. Choose **Connect storage → Open a recovery kit**, select `.dev/client.json`, review the loopback endpoints, check the trust box, and open the library. The PWA and TUI now operate on the same catalog. Do not paste the JSON or vault key into chat/logs. Browser state is memory-only; reload/Lock requires importing the kit again. A phone's `127.0.0.1` is the phone itself: this isolated loopback harness is for local testing, not a phone-accessible hosted service.
 
+## Connect Google Drive through the PWA (experimental)
+
+The site now offers **Google Drive** under Connections: authorization, a prepared recovery kit, create/open, fresh-page completion of interrupted setup, upload/verify/download, and reauthorization. Start the static PWA as above; a loopback object service is **not** needed for Drive. Follow the in-app **Setup instructions** link or read [docs/GOOGLE-DRIVE.md](docs/GOOGLE-DRIVE.md).
+
+You must supply a **public Google web OAuth client ID** registered for the exact site origin, enable the Drive API, and authorize your account in Google's popup. No client secret is used. The app asks permission before a fresh disposable upload/update/delete check; if conditional writes do not pass, catalog writes stay disabled. Save the prepared key kit before creating the library. Tokens are memory-only and never exported in that kit.
+
+**This flow is implemented and synthetic-browser-tested, not authenticated Google-certified.** Begin with disposable data only. It currently supports one Drive account, single-copy uploads up to 32 MiB, and no independent catalog backup. It does not import your old kplr library or arbitrary existing Drive files. The native CLI does not yet consume Drive recovery kits. A lost encryption key cannot be reset by Google sign-in.
+
 ## Build and test
 
 ```sh
@@ -74,6 +82,7 @@ nix develop --command bash scripts/build-web.sh
 # Development-only Playwright/axe dependencies, locked; no browser download needed in Nix.
 npm ci --ignore-scripts
 node web/safety.test.mjs
+node web/drive-session.test.mjs
 python3 scripts/test-public-assets.py
 nix develop --command npx playwright test
 
@@ -81,7 +90,9 @@ nix develop --command npx playwright test
 nix build --no-link
 ```
 
-The browser test launches the actual Rust loopback service and exercises PWA upload, CLI listing/recovery, verification, rotation, catalog backup, a missing-piece degraded state, responsive widths, axe checks, offline/reconnect, and shell-only service-worker caching. Test results are synthetic/local; they do not qualify an authenticated cloud account or a deployed Pages origin.
+If port 14173 is already serving your preview, run browser tests with `KPLR_TEST_PORT=14174 nix develop --command npx playwright test`; tests do not take over an existing server.
+
+The local-library browser test launches the actual Rust loopback service and exercises PWA upload, CLI listing/recovery, verification, rotation, catalog backup, a missing-piece degraded state, responsive widths, axe checks, offline/reconnect, and shell-only service-worker caching. Four additional Drive scenarios exercise the real WASM engine with intercepted synthetic Google authorization/API responses: prepared-kit completion, exact-byte recovery/reopen/reconnect, cancellation, expiry and unsafe-CAS rejection. Test results are synthetic/local; they do not qualify an authenticated cloud account or a deployed Pages origin.
 
 ## Static deployment (approval required)
 
