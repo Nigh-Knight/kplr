@@ -6,8 +6,9 @@ User selected Google Drive as the first real PWA source. This is an implementati
 
 1. [x] Core can reserve provider-native object IDs before upload and before durable rotation scheduling. Default local/S3 paths are unchanged. IDs survive retry/restart; unsafe returned keys are rejected. Workspace tests and strict clippy pass.
 2. [x] Bounded native/browser Drive adapter with fixed Google origins, redacted errors, scoped kplr objects, stable IDs and fail-closed conditional updates. Eight new local HTTP tests pass, including actual Core multichunk upload/verify/reopen/recovery. Native and WASM-target strict clippy pass. This does not qualify Google live behavior.
-3. [ ] PWA Google authorization, connection qualification, create/open library, recovery-kit reconnect and token-expiry handling.
-4. [ ] Actual account-backed disposable readback/conflict tests and real browser-origin checks with user approval.
+3. [x] Reserve a library plan before creating its folder; idempotent same-ID folder creation; thin WASM Drive session/qualification bridge. Nine local Drive HTTP tests now pass; all 59 workspace tests and WASM-target clippy pass.
+4. [ ] PWA Google authorization, connection qualification, create/open library, recovery-kit reconnect and token-expiry handling.
+5. [ ] Actual account-backed disposable readback/conflict tests and real browser-origin checks with user approval.
 
 ## Evidence and decisions
 

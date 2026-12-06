@@ -78,6 +78,55 @@ impl DriveStore {
         })
     }
 
+    /// Reserves identities only (no file content or folder created). Persist this
+    /// plan with the vault key BEFORE calling create_folder/initialize.
+    pub async fn plan_library(access_token: String) -> Result<DriveConfig> {
+        // Reservation has no folder dependency; sentinel identities are never sent.
+        let temporary = DriveConfig {
+            folder_id: "uncreated_folder".into(),
+            catalog_id: "uncreated_catalog".into(),
+            recovery_id: None,
+        };
+        let store = Self::new(temporary, access_token)?;
+        store.plan().await
+    }
+    async fn plan(&self) -> Result<DriveConfig> {
+        let folder_id = self.reserve_id().await?;
+        let catalog_id = self.reserve_id().await?;
+        let config = DriveConfig {
+            folder_id,
+            catalog_id,
+            recovery_id: None,
+        };
+        config.validate()?;
+        Ok(config)
+    }
+
+    /// Creates only the pre-reserved library folder, never an unrelated user's
+    /// directory. Repeating after an ambiguous response validates the same ID.
+    pub async fn create_folder(&self) -> Result<()> {
+        let body = serde_json::to_vec(&json!({
+            "id": self.config.folder_id, "title": "kplr library", "mimeType": FOLDER_MIME,
+            "properties": [
+                {"key":"kplr-format", "value":"1", "visibility":"PRIVATE"},
+                {"key":"kplr-catalog", "value":self.config.catalog_id, "visibility":"PRIVATE"}
+            ]
+        }))
+        .map_err(|_| Error::Integrity)?;
+        let response = self
+            .request(
+                Method::POST,
+                "/drive/v2/files",
+                &[("fields", "id,etag")],
+                Some("application/json"),
+                body,
+                None,
+            )
+            .await?;
+        require_status(&response, &[200, 201, 409])?;
+        self.validate_folder().await
+    }
+
     pub fn is_qualified(&self) -> bool {
         self.qualified.get()
     }

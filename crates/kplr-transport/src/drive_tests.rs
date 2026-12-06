@@ -103,6 +103,24 @@ fn handle(state: &mut State, request: &[u8]) -> Vec<u8> {
         );
     }
     let body = &request[head_end + 4..];
+    if method == "POST" && url.path() == "/drive/v2/files" {
+        let mut metadata: Value = serde_json::from_slice(body).unwrap();
+        let id = metadata["id"].as_str().unwrap().to_owned();
+        if state.objects.contains_key(&id) {
+            return error(409, "alreadyExists");
+        }
+        metadata["parents"] = json!([{"id":"root"}]);
+        metadata["labels"] = json!({"trashed":false});
+        state.objects.insert(
+            id.clone(),
+            Object {
+                metadata,
+                bytes: vec![],
+                revision: 1,
+            },
+        );
+        return json_response(200, json!({"id":id,"etag":"\"1\""}));
+    }
     if method == "POST" && url.path() == "/upload/drive/v2/files" {
         let content = header("content-type").unwrap();
         let boundary = content.split("boundary=").nth(1).unwrap();
@@ -451,6 +469,28 @@ async fn shared_core_can_store_verify_reopen_and_recover_native_ids() {
     e.rename(&id, "renamed.bin".into()).await.unwrap();
     assert_eq!(e.snapshot().await.unwrap().files[0].name, "renamed.bin");
 }
+#[tokio::test]
+async fn planned_library_reserves_before_mutating_and_reuses_folder_identity() {
+    let f = fixture().await;
+    let config = f.store.plan().await.unwrap();
+    assert_ne!(config.folder_id, config.catalog_id);
+    assert_eq!(f.state.lock().unwrap().objects.len(), 1);
+    let mut store = DriveStore::new(config.clone(), TOKEN.into()).unwrap();
+    store.test_origin = f.store.test_origin.clone();
+    store.create_folder().await.unwrap();
+    store.create_folder().await.unwrap();
+    assert_eq!(f.state.lock().unwrap().objects.len(), 2);
+    store.qualify().await.unwrap();
+    store
+        .put("catalog.enc", b"new catalog".to_vec(), PutCondition::Absent)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.get("catalog.enc").await.unwrap().bytes,
+        b"new catalog"
+    );
+}
+
 #[test]
 fn connection_serialization_never_contains_tokens() {
     let text = serde_json::to_string(&config()).unwrap();

@@ -1,7 +1,8 @@
 //! Browser boundary only: policy and storage behavior stay in the shared engine.
-use kplr_core::{Engine, Error, Policy};
-use kplr_transport::ConnectionConfig;
+use kplr_core::{Engine, Error, Policy, StoreHandle};
+use kplr_transport::{ConnectionConfig, DriveConfig, DriveStore};
 use serde::Serialize;
+use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
 fn js_error(error: Error) -> JsValue {
@@ -30,9 +31,21 @@ pub fn new_key() -> String {
     kplr_core::hex_key(&kplr_core::generate_key())
 }
 
+/// Reserves native identities; creates no folder or catalog. The caller must
+/// preserve the returned plan together with its key before creating the library.
+#[wasm_bindgen]
+pub async fn plan_drive_library(access_token: String) -> Result<String, JsValue> {
+    json(
+        &DriveStore::plan_library(access_token)
+            .await
+            .map_err(js_error)?,
+    )
+}
+
 #[wasm_bindgen]
 pub struct Vault {
     engine: Engine,
+    drive: Option<Rc<DriveStore>>,
 }
 
 #[wasm_bindgen]
@@ -43,7 +56,61 @@ impl Vault {
             .map_err(|_| js_error(Error::Invalid("configuration".into())))?;
         Ok(Self {
             engine: config.engine().map_err(js_error)?,
+            drive: None,
         })
+    }
+
+    /// One Drive library is one failure domain. Access token is intentionally
+    /// separate from durable config and never exported as part of a recovery kit.
+    pub fn from_drive(
+        config_json: &str,
+        key: &str,
+        access_token: String,
+    ) -> Result<Vault, JsValue> {
+        let config: DriveConfig = serde_json::from_str(config_json)
+            .map_err(|_| js_error(Error::Invalid("Drive configuration".into())))?;
+        let drive = Rc::new(DriveStore::new(config, access_token).map_err(js_error)?);
+        let engine = Engine::new(
+            kplr_core::parse_key(key).map_err(js_error)?,
+            vec![StoreHandle {
+                id: "google-drive".into(),
+                label: "Google Drive".into(),
+                failure_domain: "google-drive-account".into(),
+                store: drive.clone(),
+            }],
+            "google-drive".into(),
+            None,
+        )
+        .map_err(js_error)?;
+        Ok(Vault {
+            engine,
+            drive: Some(drive),
+        })
+    }
+
+    pub async fn create_drive_folder(&self) -> Result<(), JsValue> {
+        self.drive
+            .as_ref()
+            .ok_or_else(|| js_error(Error::Invalid("not a Drive session".into())))?
+            .create_folder()
+            .await
+            .map_err(js_error)
+    }
+
+    /// Caller must obtain explicit consent for the disposable probe mutations.
+    pub async fn qualify_drive(&self) -> Result<(), JsValue> {
+        self.drive
+            .as_ref()
+            .ok_or_else(|| js_error(Error::Invalid("not a Drive session".into())))?
+            .qualify()
+            .await
+            .map_err(js_error)
+    }
+
+    pub fn drive_probe_pending(&self) -> bool {
+        self.drive
+            .as_ref()
+            .is_some_and(|store| store.has_pending_probe())
     }
 
     pub async fn initialize(&self) -> Result<(), JsValue> {
