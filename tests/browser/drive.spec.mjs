@@ -113,6 +113,17 @@ test('Drive PWA create, exact recovery, token-free kit, reload and reauthorize u
   const before=fixture.objects.size;
   fixture.expire();await page.locator('#refresh').click();await idle(page);
   await expect(page.locator('#notice')).toContainText('rejected access');
+  await expect(page.locator('#session-state')).toContainText('reauthorization needed');
+  await expect(page.locator('#upload-open')).toBeDisabled();
+  expect(fixture.objects.size).toBe(before);
+  fixture.renew();
+  await page.goto('/#connect');
+  await page.locator('#kit-file').setInputFiles({name:'drive-kit.json',mimeType:'application/json',buffer:kit});
+  await authorize(page);
+  await page.locator('#connection-consent').check();await page.locator('#google-write-consent').check();
+  await page.locator('#connect-submit').click();await idle(page);
+  await expect(page.locator('#file-list')).toContainText('drive-fixture.bin');
+  await expect(page.locator('#upload-open')).toBeEnabled();
   expect(fixture.objects.size).toBe(before);
   await page.setViewportSize({width:390,height:844});
   await page.screenshot({path:info.outputPath('drive-library-mobile.png'),fullPage:true});

@@ -76,6 +76,12 @@ async function run(label, work, onError) {
   });
   try { await work(); }
   catch (error) {
+    if (error?.name === 'Unauthorized' && state.config?.kind === 'google-drive') {
+      googleAuth = null;
+      clearTimeout(googleExpiryTimer);
+      state.stale = true;
+      $('google-auth-state').textContent = 'Google rejected this authorization. Authorize again, then reopen your recovery kit.';
+    }
     const text = errorText(error);
     message(text, 'error');
     if (onError) onError(text);
@@ -142,12 +148,14 @@ function updateSessionControls() {
   for (const id of ['run-jobs', 'backup', 'restore', 'diagnostics', 'export-kit']) $(id).disabled = !connected || state.busy;
   $('backup').disabled ||= !state.config?.recovery;
   $('restore').disabled ||= !state.config?.recovery;
-  $('upload-open').disabled = state.busy || !state.catalog;
+  const driveExpired = state.config?.kind === 'google-drive' && (!googleAuth || googleAuth.expiresAt <= Date.now());
+  $('upload-open').disabled = state.busy || !state.catalog || driveExpired;
+  $('run-jobs').disabled ||= driveExpired;
   $('connect-submit').disabled = state.busy || !state.runtime || ($('connect-method').value === 'kit' && !state.kit);
   $('google-authorize').disabled = state.busy || !googleReady;
   if (isDriveConnection()) $('connect-submit').disabled ||= !googleAuth || googleAuth.expiresAt <= Date.now();
   const kind = state.config?.providers.every((p) => p.kind === 'dev') ? 'Development' : 'Connected';
-  $('session-state').textContent = !connected ? 'Not connected' : !navigator.onLine ? 'Offline · session open' : state.stale ? 'Connection needs attention' : kind;
+  $('session-state').textContent = !connected ? 'Not connected' : !navigator.onLine ? 'Offline · session open' : driveExpired ? 'Google reauthorization needed' : state.stale ? 'Connection needs attention' : kind;
   $('kit-status').textContent = state.kitExported ? 'You confirmed an independent, readable recovery kit. Keep it private.' : state.kitDownloaded ? 'Download requested. Confirm the kit actually saved and is readable; a download request alone is not evidence.' : 'No kit exported this session. Save it before you lock or reload.';
   $('kit-confirm-label').hidden = !state.kitDownloaded;
 }
@@ -468,6 +476,12 @@ $('connect-form').addEventListener('submit', (event) => {
   event.preventDefault();
   if (state.config && !state.kitExported && !window.confirm('Replace this session without a confirmed saved recovery kit? The old key will be forgotten after the new connection succeeds. Cancel to export and confirm your current kit first.')) return;
   const method = $('connect-method').value;
+  if (state.draft && ((state.draft.kind === 'google-drive') !== isDriveConnection())) {
+    if (!window.confirm('Switching connection types discards the prepared library plan from memory. Save its recovery kit first; an earlier request may have completed. Continue?')) return;
+    if (driveCandidate?.drive_probe_pending()) { message('Retry the existing Drive plan first: its disposable test object may still need cleanup.', 'warning'); return; }
+    driveCandidate?.free(); driveCandidate = null; driveCandidateIdentity = null;
+    state.draft = null; $('draft-kit').hidden = true; $('google-plan').hidden = true;
+  }
   if (isDriveConnection()) { connectDrive(); return; }
   const intent = $('connect-intent').value;
   const kit = state.kit;
@@ -501,6 +515,8 @@ $('connect-form').addEventListener('submit', (event) => {
       const catalog = JSON.parse(await candidate.snapshot());
       state.vault?.free();
       state.vault = candidate;
+      googleAuth = null; clearTimeout(googleExpiryTimer);
+      driveCandidate?.free(); driveCandidate = null; driveCandidateIdentity = null;
       state.config = config;
       state.catalog = catalog;
       state.refreshed = Date.now();
