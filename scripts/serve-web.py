@@ -4,10 +4,23 @@ import argparse
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1] / 'dist'
 
 class PublicHandler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        # Mirror Pages' canonical index redirect so offline/reload tests exercise
+        # the same response provenance as the real deployment.
+        url = urlsplit(self.path)
+        if url.path == '/index.html':
+            self.send_response(308)
+            self.send_header('Location', '/' + ('?' + url.query if url.query else ''))
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
+        super().do_GET()
+
     def end_headers(self):
         # _headers is an application-owned build asset, not a user-supplied config.
         for line in (ROOT / '_headers').read_text().splitlines():

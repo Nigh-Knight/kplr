@@ -27,7 +27,12 @@ self.addEventListener('fetch', (event) => {
   if (!ALLOWED.has(key)) return;
   event.respondWith(caches.open(CACHE).then(async (cache) => {
     const hit = await cache.match(key);
-    if (hit) return hit;
+    // Pages redirects /index.html to /. A cached followed-redirect response
+    // cannot satisfy a navigation request whose redirect mode is manual.
+    // Re-wrap the cached body/headers without the fetch redirect provenance.
+    if (hit) return hit.redirected ? new Response(hit.body, {
+      status: hit.status, statusText: hit.statusText, headers: hit.headers
+    }) : hit;
     // No opportunistic cache writes: only install's named assets can be stored.
     return fetch(request);
   }));
