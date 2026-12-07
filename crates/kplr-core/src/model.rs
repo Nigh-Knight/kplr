@@ -46,6 +46,9 @@ pub struct Catalog {
     pub jobs: Vec<Job>,
     pub events: Vec<Event>,
     pub recovery_copy_at_ms: Option<u64>,
+    /// Same-provider checkpoint; never evidence of independent account recovery.
+    #[serde(default)]
+    pub checkpoint_at_ms: Option<u64>,
 }
 impl Default for Catalog {
     fn default() -> Self {
@@ -56,6 +59,7 @@ impl Default for Catalog {
             jobs: vec![],
             events: vec![],
             recovery_copy_at_ms: None,
+            checkpoint_at_ms: None,
         }
     }
 }

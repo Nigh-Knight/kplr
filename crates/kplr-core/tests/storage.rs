@@ -260,6 +260,40 @@ fn policies_empty_plain_single_and_limits() {
     });
 }
 #[test]
+fn same_provider_checkpoint_is_not_independent_and_restores_only_missing_primary() {
+    block_on(async {
+        let (e, s, _) = fixture();
+        e.initialize().await.unwrap();
+        let id = e
+            .upload("checkpoint".into(), b"preserve", Policy::default())
+            .await
+            .unwrap();
+        e.checkpoint_catalog().await.unwrap();
+        let cat = e.snapshot().await.unwrap();
+        assert!(cat.checkpoint_at_ms.is_some());
+        assert!(cat.recovery_copy_at_ms.is_none());
+        assert!(matches!(e.restore_checkpoint().await, Err(Error::Conflict)));
+        let old = s[0]
+            .objects
+            .borrow()
+            .get("recovery/catalog.enc")
+            .unwrap()
+            .0
+            .clone();
+        s[0].objects.borrow_mut().get_mut("catalog.enc").unwrap().0[0] ^= 1;
+        assert!(e.checkpoint_catalog().await.is_err());
+        assert_eq!(
+            s[0].objects.borrow().get("recovery/catalog.enc").unwrap().0,
+            old
+        );
+        assert!(matches!(e.restore_checkpoint().await, Err(Error::Conflict)));
+        s[0].objects.borrow_mut().remove("catalog.enc");
+        e.restore_checkpoint().await.unwrap();
+        assert_eq!(e.download(&id).await.unwrap(), b"preserve");
+        assert_eq!(e.snapshot().await.unwrap().files[0].health, "unknown");
+    });
+}
+#[test]
 fn conflict_does_not_lose_prior_catalog_or_delete_accepted_objects() {
     block_on(async {
         let (e, s, _) = fixture();

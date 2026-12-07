@@ -221,6 +221,12 @@ impl Vault {
         self.engine.retry_job(id).await.map_err(js_error)
     }
 
+    pub async fn checkpoint_catalog(&self) -> Result<(), JsValue> {
+        self.engine.checkpoint_catalog().await.map_err(js_error)
+    }
+    pub async fn restore_checkpoint(&self) -> Result<(), JsValue> {
+        self.engine.restore_checkpoint().await.map_err(js_error)
+    }
     pub async fn backup_catalog(&self) -> Result<(), JsValue> {
         self.engine.backup_catalog().await.map_err(js_error)
     }

@@ -76,11 +76,13 @@ impl DriveStore {
                 "existing Drive library has no bootstrap; preserve it and use explicit recovery",
             ));
         }
+        let mut drive = self.plan().await?;
+        drive.recovery_id = Some(self.reserve_id().await?);
         let record = DriveBootstrap {
             format: 1,
             id: self.reserve_id_in("appDataFolder").await?,
             key: kplr_core::hex_key(&kplr_core::generate_key()),
-            drive: self.plan().await?,
+            drive,
             initialized: false,
         };
         record.validate()?;

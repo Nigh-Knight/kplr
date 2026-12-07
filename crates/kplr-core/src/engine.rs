@@ -351,12 +351,47 @@ impl Engine {
         event(&mut cat, "info", "catalog_copy_verified", None);
         self.commit(cat, etag).await
     }
+    /// A same-provider checkpoint repairs missing catalog metadata, not provider
+    /// loss. Kept separate from backup_catalog's independent-domain safety gate.
+    pub async fn checkpoint_catalog(&self) -> Result<()> {
+        let (mut cat, etag) = self.load().await?;
+        let store = self.store(&self.primary)?;
+        let condition = match store.get(BACKUP).await {
+            Ok(old) => {
+                if self.decode_catalog(&old.bytes)?.revision > cat.revision {
+                    return Err(Error::Conflict);
+                }
+                PutCondition::Match(old.etag)
+            }
+            Err(Error::NotFound) => PutCondition::Absent,
+            Err(error) => return Err(error),
+        };
+        let encrypted = seal(
+            &self.key,
+            CATALOG_AAD,
+            &Zeroizing::new(serde_json::to_vec(&cat).map_err(|_| Error::Integrity)?),
+        )?;
+        let digest = hash(&encrypted);
+        store.put(BACKUP, encrypted, condition).await?;
+        if hash(&store.get(BACKUP).await?.bytes) != digest {
+            return Err(Error::Integrity);
+        }
+        cat.checkpoint_at_ms = Some(now_ms());
+        event(&mut cat, "info", "same_provider_checkpoint_verified", None);
+        self.commit(cat, etag).await
+    }
+    pub async fn restore_checkpoint(&self) -> Result<()> {
+        self.restore_from(&self.primary).await
+    }
     pub async fn restore_catalog(&self) -> Result<()> {
         let recovery = self
             .recovery
             .as_deref()
             .ok_or_else(|| Error::Invalid("no recovery provider configured".into()))?;
-        let object = self.store(recovery)?.get(BACKUP).await?;
+        self.restore_from(recovery).await
+    }
+    async fn restore_from(&self, provider: &str) -> Result<()> {
+        let object = self.store(provider)?.get(BACKUP).await?;
         let mut cat = self.decode_catalog(&object.bytes)?;
         // A recovered snapshot may predate placement changes: never replay its retirement instructions.
         for job in &mut cat.jobs {
@@ -380,7 +415,7 @@ impl Engine {
             serde_json::json!({"format":1,"generated_at_ms":now_ms(),"revision":cat.revision,
             "files":cat.files.iter().map(|f| serde_json::json!({"id":f.id,"health":f.health,"verified_at_ms":f.verified_at_ms,"pieces":f.chunks.iter().map(|c|c.shards.len()).sum::<usize>()})).collect::<Vec<_>>(),
             "jobs":cat.jobs.iter().map(|j|serde_json::json!({"id":j.id,"state":j.state,"attempts":j.attempts,"due_ms":j.not_before_ms,"updated_at_ms":j.updated_at_ms,"error":j.last_error})).collect::<Vec<_>>(),
-            "events":cat.events,"recovery_copy_at_ms":cat.recovery_copy_at_ms,
+            "events":cat.events,"recovery_copy_at_ms":cat.recovery_copy_at_ms,"checkpoint_at_ms":cat.checkpoint_at_ms,
             "limits":{"executor":"only while a client executor is running","file_bytes":MAX_FILE_BYTES,"source_deletion":"never automatic"}}),
         )
     }
