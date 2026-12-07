@@ -224,6 +224,14 @@ fn handle(state: &mut State, request: &[u8]) -> Vec<u8> {
         return error(404, "notFound");
     };
     let current = format!("\"{}\"", object.revision);
+    // Actual Google v2 metadata ETags cannot be used as media GET validators.
+    // The adapter must bracket media with metadata reads, keeping If-Match for writes.
+    if method == "GET"
+        && url.query_pairs().any(|(k, v)| k == "alt" && v == "media")
+        && !tag.is_empty()
+    {
+        return error(412, "conditionNotMet");
+    }
     if !tag.is_empty() && tag != current && !state.ignore_cas {
         return error(412, "conditionNotMet");
     }

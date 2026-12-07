@@ -47,6 +47,7 @@ async function fakeGoogle(context, {ignoreCas=false,cancel=false,expires=3600,sh
     const id=url.pathname.split('/').pop(),object=objects.get(id);
     if(!object)return send(404,{});
     const tag=req.headers()['if-match'];
+    if(method==='GET'&&url.searchParams.get('alt')==='media'&&tag)return send(412,{});
     if(tag&&tag!==object.etag&&!ignoreCas)return send(412,{});
     if(method==='GET') {
       if(url.searchParams.get('alt')==='media')return send(200,object.data,true);

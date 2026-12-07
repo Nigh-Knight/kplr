@@ -258,7 +258,7 @@ impl DriveStore {
                 &[("alt", "media")],
                 None,
                 vec![],
-                Some(&before.etag),
+                None,
             )
             .await?;
         require_status(&response, &[200])?;

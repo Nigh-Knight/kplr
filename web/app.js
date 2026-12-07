@@ -640,10 +640,13 @@ async function normalAuthorization(automatic = false) {
   normalOpening = true;
   // Call from a real click, or one best-effort no-prompt renewal on remembered startup.
   const pending = authorizeGoogle(publicClientId, { automatic });
+  let authorized = false;
   await run(automatic ? 'Opening your remembered library…' : 'Connecting Google Drive…', async () => {
     const auth = await pending;
+    authorized = true;
+    $('normal-auth-state').textContent = 'Google authorization succeeded. Opening your library…';
     await openGoogleLibrary(auth);
-  }, () => { $('normal-auth-state').textContent = 'Please continue with Google to finish connecting. Existing files are unchanged.'; });
+  }, () => { $('normal-auth-state').textContent = authorized ? 'Google authorized successfully, but the library could not open. See the error above; repeatedly signing in will not repair a storage error.' : 'Google authorization did not finish. Try again or check whether the popup was blocked.'; });
   normalOpening = false;
 }
 $('normal-google').addEventListener('click', () => {
