@@ -1,6 +1,13 @@
 # Verification record
 
-## Google Drive functional increments (current)
+## Normal-user Google appData flow and account setup (current)
+
+- Approved Google project `kplr-nigh-knight` created, Drive API enabled, no billing. Console branding **kplr**, External audience, public web client registered for origin14173, five non-sensitive identity/Drive scopes saved. Public client ID configured; no secret committed. User explicitly accepted the required Google policy. Publish app is disabled until public Branding URLs are complete; still Testing, not public/live-qualified.
+- Private unencrypted appData bootstrap discovery, pagination/metadata/schema/key validation, interrupted-create recovery, conflicting duplicates/missing-key protection and durable initialized marker tested. A fresh browser opens the same library/key without importing a kit. 30 transport tests (13 Drive tests) and 14 Core tests plus20 CLI tests =64 workspace tests pass after checkpoint addition; strict native lint passes.
+- Same-account catalog checkpoints are separate from independent recovery evidence. Missing primary restores authenticated records with health reset; corrupt present catalog is preserved; both copies absent do not create an empty replacement. Rotation's independent-copy gate unchanged.
+- Six browser scenarios pass using actual WASM and synthetic Google: revised normal cross-device flow, remembered reload, missing/corrupt catalog behavior, plus developer/local regressions. Normal navigation Library/Connections/Activity; Jobs/Recovery/dev/kit controls available only explicitly in developer mode. 98-asset release build passes, approximately2.56MB. Google APIs and GIS are intercepted in tests; no actual account consent or Drive uploads/readback/deletion performed.
+
+## Earlier Google Drive functional increments
 
 - `603f916`: Core native ID allocation/checkpoint test; retry/restart never reallocates a rotation destination.
 - `e7b5f0b`: fixed-origin, bounded Drive transport; private marker/parent/role validation, exact metadata/media version checks, redacted errors, token-free durable config, conditional writes and explicit fresh-probe qualification.

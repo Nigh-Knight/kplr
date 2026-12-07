@@ -57,15 +57,17 @@ nix develop --command bash scripts/build-web.sh
 python3 scripts/serve-web.py --port 14173
 ```
 
-Open **http://127.0.0.1:14173** in your laptop browser. Choose **Connect storage → Open a recovery kit**, select `.dev/client.json`, review the loopback endpoints, check the trust box, and open the library. The PWA and TUI now operate on the same catalog. Do not paste the JSON or vault key into chat/logs. Browser state is memory-only; reload/Lock requires importing the kit again. A phone's `127.0.0.1` is the phone itself: this isolated loopback harness is for local testing, not a phone-accessible hosted service.
+For the explicitly isolated test backend, open **http://127.0.0.1:14173/?developer=1** in your laptop browser. Choose **Connect storage → Open a recovery kit**, select `.dev/client.json`, review the loopback endpoints, check the trust box, and open the library. Normal users instead open the plain origin for Google-first onboarding, without the development choices. The PWA and TUI now operate on the same catalog. Do not paste the JSON or vault key into chat/logs. Browser state is memory-only; reload/Lock requires importing the kit again. A phone's `127.0.0.1` is the phone itself: this isolated loopback harness is for local testing, not a phone-accessible hosted service.
 
 ## Connect Google Drive through the PWA (experimental)
 
-The site now offers **Google Drive** under Connections: authorization, a prepared recovery kit, create/open, fresh-page completion of interrupted setup, upload/verify/download, and reauthorization. Start the static PWA as above; a loopback object service is **not** needed for Drive. Follow the in-app **Setup instructions** link or read [docs/GOOGLE-DRIVE.md](docs/GOOGLE-DRIVE.md).
+Normal Connections now offers Google authorization and automatic private app-data discovery. No mandatory recovery-kit import/export, development-store dropdown, Jobs tab or Recovery tab. Library / Connections / Activity are the normal destinations. Start the static PWA as above; no loopback object service is needed for Drive.
 
-You must supply a **public Google web OAuth client ID** registered for the exact site origin, enable the Drive API, and authorize your account in Google's popup. No client secret is used. The app asks permission before a fresh disposable upload/update/delete check; if conditional writes do not pass, catalog writes stay disabled. Save the prepared key kit before creating the library. Tokens are memory-only and never exported in that kit.
+The public **kplr web** OAuth client is configured in `web/public-config.json` for `http://127.0.0.1:14173`. Google presently retains **Testing** because public publishing is blocked on complete real Branding URLs. Ordinary users do not enter client IDs; site owners configure one once. See [docs/GOOGLE-SETUP.md](docs/GOOGLE-SETUP.md) for verified account setup and remaining approval.
 
-**This flow is implemented and synthetic-browser-tested, not authenticated Google-certified.** Begin with disposable data only. It currently supports one Drive account, single-copy uploads up to 32 MiB, and no independent catalog backup. It does not import your old kplr library or arbitrary existing Drive files. The native CLI does not yet consume Drive recovery kits. A lost encryption key cannot be reset by Google sign-in.
+After authorization, kplr discovers `kplr-bootstrap-v1.json` in Google's hidden `appDataFolder`, storing an **unencrypted but private** library key and native IDs as explicitly chosen. It creates this record on first use and verifies write safety before catalog writes. Non-secret connection preferences are remembered in IndexedDB; tokens are not persisted. Fresh devices discover the same library without a kit. Same-account encrypted catalog checkpoints refresh automatically after changes; a missing initialized catalog can be restored, while a corrupt present catalog is preserved. This is not independent account-loss recovery.
+
+**Implemented and synthetic-browser-tested, not authenticated Google-certified.** One Drive account, single-copy uploads up to32 MiB; no old-library or arbitrary Drive import, no CLI Drive session integration. Foreground jobs advance while open; closed-app execution is not promised. Continue retaining originals. In-app instructions: `google-drive-setup.html`.
 
 ## Build and test
 
