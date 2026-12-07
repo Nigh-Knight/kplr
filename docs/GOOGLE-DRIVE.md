@@ -12,7 +12,7 @@ Google Cloud project is now created/API enabled, no billing; see `docs/GOOGLE-SE
 
 Normal navigation is Library / Connections / Activity. Foreground due jobs progress automatically while visible/open; manual jobs/recovery and dev/S3/kit setup are retained only with `?developer=1`. Activity shows bounded in-session feedback and optional redacted diagnostics. Independent catalog backup/automatic restore is NOT implemented for a lone Drive account yet; missing initialized catalog fails closed. Existing CLI deep-management controls are unchanged.
 
-Six browser scenarios pass: revised normal cross-device discovery, remembered reload, exact recovery, missing catalog preservation, plus previous five regression scenarios. These still intercept Google, not live verification. Public client ID is intentionally empty until Console setup is completed; normal UI accurately shows the setup blocker rather than asking ordinary users to invent a client ID.
+Six browser scenarios pass: revised normal cross-device discovery, remembered reload, exact recovery, missing catalog preservation, plus previous five regression scenarios. These still intercept Google, not live verification. Public client ID is now configured after approved Console setup. Ordinary users do not enter it. Google currently retains Testing because Publish app is disabled pending complete public Branding URLs; see `docs/GOOGLE-SETUP.md`. Six synthetic browser scenarios and the release build pass with the public client configuration; no account data has been accessed.
 
 ## Delivery increments
 

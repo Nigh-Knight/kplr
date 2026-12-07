@@ -1,25 +1,26 @@
 # Google Cloud setup record
 
-User-approved project: `kplr-nigh-knight`, display name **kplr**, no organization. Project number `1071133123118`. Support/developer contact: `name.of.kepler@gmail.com`. Intended audience: External / public (not a maintained test-user list). Public branding approval remains Google's decision.
+User-approved project: `kplr-nigh-knight`, display name **kplr**, no organization. Project number `1071133123118`. Support/developer contact: `name.of.kepler@gmail.com`. Intended audience: External / public, not a maintained test-user list.
 
 ## Verified account changes
 
-- Project created and verified ACTIVE.
-- `drive.googleapis.com` enabled and listed as Google Drive API.
+- Project created and verified ACTIVE; `drive.googleapis.com` enabled.
 - Billing checked: `billingEnabled: false`, no billing account attached.
-- Commands used temporary Nix `google-cloud-sdk` and isolated ignored `.dev/gcloud` configuration. No profile installs, old provider credentials, or personal library access.
+- Google Auth Platform created through the signed-in Console: app name **kplr**, support/developer email above, External audience.
+- User explicitly authorized acceptance of Google's API Services User Data Policy before its checkbox was accepted.
+- Web OAuth client **kplr web** created with the authorized JavaScript origin **http://127.0.0.1:14173**. No redirect URI, AI-agent client mode, or production origin was added.
+- Public client ID: `1071133123118-4bseotj7funoqvuksdoiiuum3kfridr0.apps.googleusercontent.com`; configured in `web/public-config.json`. Client IDs are public configuration. No client secret was copied to Git, the PWA, or diagnostic output.
+- Saved scopes: `openid`, `https://www.googleapis.com/auth/userinfo.email`, `https://www.googleapis.com/auth/userinfo.profile`, `https://www.googleapis.com/auth/drive.file`, `https://www.googleapis.com/auth/drive.appdata`. Console groups these under non-sensitive scopes. No broad Drive permission requested.
+- CLI used temporary Nix `google-cloud-sdk` and isolated ignored `.dev/gcloud` configuration; Console browser login was performed by the user. No profile installs, old provider credentials or personal library access.
 
-## Still blocked / not claimed complete
+## Public-launch blocker — Google currently retains Testing
 
-Google Auth Platform branding, audience publishing, OAuth Web client and public client ID have NOT been created. The available automation browser redirects to Google login; CLI authorization does not create a Console browser session. IAM OAuth clients and IAP clients are not consumer Google sign-in clients. No undocumented Console APIs used and no unrelated MCP service enabled.
+The Audience page reports **Testing**, with **Publish app disabled** and a message requiring completed Branding configuration. The intended public release has NOT been achieved. No false homepage/privacy-policy URLs were entered and no test-user list was added against the user's public-audience preference.
 
-Open https://console.cloud.google.com/auth/overview?project=kplr-nigh-knight in the automation browser and sign in, or configure the following in your own browser and provide only the public client ID:
+Branding currently has no application homepage, public privacy-policy URL, terms URL, or authorized production domain. We need an actual approved hosting origin and accurate public privacy information. Public name/logo verification may also be required by Google; setting the app name alone is not verified branding. No domain purchase or Pages deployment has occurred. Once real URLs are available, finish Branding, inspect the exact remaining requirements, publish if permitted, and verify the consent screen.
 
-- App name `kplr`, support/developer contact above.
-- External audience, public release target. Follow Google's publishing/branding verification requirements; do not claim verified branding merely from a saved display name.
-- Web application OAuth client `kplr web`.
-- Authorized JavaScript origin `http://127.0.0.1:14173` (confirmed). Add `http://localhost:14173` only if actually used. No production origin has been selected/deployed.
-- Scopes: `openid`, `email`, `profile`, `https://www.googleapis.com/auth/drive.file`, `https://www.googleapis.com/auth/drive.appdata`.
-- Browser popup flow: no backend callback URI or client secret in PWA.
+## Live verification still pending
 
-No actual Google consent/upload/readback/CAS test or Pages deployment has run. Enabling an API is not application/provider verification.
+No Google app consent, appData creation, account-backed upload/readback/stale-CAS test or Pages-origin CORS test has run. Project/API/client configuration is not authenticated provider certification. Use disposable data only with explicit approval. The local origin must match exactly; localhost and alternate ports are not currently authorized.
+
+Console: https://console.cloud.google.com/auth/overview?project=kplr-nigh-knight
