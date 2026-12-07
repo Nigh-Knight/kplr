@@ -1,19 +1,31 @@
 import { test, expect } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 
-test('new release offers explicit update and preserves remembered device data', async ({page}) => {
+test('new release waits for every tab and automatically preserves device state', async ({page,context}) => {
   const source = await readFile('dist/sw.js','utf8');
   try {
   await page.goto('/');
   await page.evaluate(async()=>{await navigator.serviceWorker.ready;const {rememberGoogle}=await import('./device-state.js');await rememberGoogle('synthetic-update-client.apps.googleusercontent.com');});
   await page.reload();
   await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
+  const busyTab=await context.newPage();
+  await busyTab.goto('/');
+  await busyTab.evaluate(async()=>{
+    const {watchForUpdates}=await import('./updates.js');
+    await watchForUpdates({available:()=>{},reload:()=>{},unavailable:()=>{},canUpdate:()=>false});
+  });
   await writeFile('dist/sw.js', source.replace(/const CACHE = '[^']+';/,"const CACHE = 'kplr-shell-update-fixture';"));
   await page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();await r.update();});
   await page.getByRole('button',{name:/Notifications/}).click();
   await expect(page.locator('#update-notice')).toBeVisible();
-  await page.getByRole('button',{name:'Reload to update'}).click();
-  await page.waitForFunction(async()=>{const names=await caches.keys();return names.includes('kplr-shell-update-fixture');});
+  await page.getByRole('button',{name:'Update now if safe'}).click();
+  await expect(page.locator('#update-feedback')).toContainText('Another kplr tab');
+  expect(await page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration()).waiting))).toBe(true);
+  await page.evaluate(()=>window.beforeAutomaticUpdate=true);
+  await busyTab.close();
+  // No second click: the idle auto-update tick activates the waiting release.
+  await page.waitForFunction(()=>!window.beforeAutomaticUpdate, null, {timeout:25000});
+  expect(await page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration()).waiting))).toBe(false);
   await expect(page.getByRole('heading',{name:'Your library'})).toBeVisible();
   const preference=await page.evaluate(async()=>{const {rememberedGoogle}=await import('./device-state.js');return rememberedGoogle();});
   expect(preference.clientId).toBe('synthetic-update-client.apps.googleusercontent.com');

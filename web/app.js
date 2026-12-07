@@ -1007,12 +1007,13 @@ try {
 } catch { $('build-error').hidden = false; }
 if ('serviceWorker' in navigator && window.isSecureContext) {
   watchForUpdates({
+    canUpdate: () => !state.busy && !normalOpening && !state.draft && !(state.config && !state.kitExported && !bootstrap),
     available: activate => {
       applyUpdate = activate; $('update-notice').hidden = false;
-      message('Update available. Open notifications and reload when you are ready.');
+      message('Update downloaded. kplr will update automatically when all open tabs finish their work.');
     },
     reload: safeUpdateReload,
-    unavailable: () => { $('update-feedback').textContent = 'This update is no longer waiting. Close and reopen kplr when your work is finished.'; },
+    unavailable: () => { $('update-feedback').textContent = 'Another kplr tab is busy or has unsaved setup. The update will wait and retry automatically.'; },
   }).catch(() => {
     $('install-status').textContent = 'Offline shell caching is unavailable in this browser session. Online file operations can still work.';
   });

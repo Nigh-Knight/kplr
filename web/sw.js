@@ -10,7 +10,19 @@ const ALLOWED = new Set(ASSETS.map((path) => new URL(path, ROOT).href));
 const INDEX = new URL('./index.html', ROOT).href;
 
 self.addEventListener('message', event => {
-  if (event.data?.type === 'KPLR_ACTIVATE_UPDATE') event.waitUntil(self.skipWaiting());
+  if (event.data?.type !== 'KPLR_ACTIVATE_WHEN_IDLE') return;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    const safe = await Promise.all(windows.map(client => new Promise(resolve => {
+      const channel = new MessageChannel();
+      const timer = setTimeout(() => {channel.port1.close();resolve(false);},3000);
+      channel.port1.onmessage = message => {clearTimeout(timer);channel.port1.close();resolve(message.data?.safe===true);};
+      client.postMessage({type:'KPLR_UPDATE_IDLE_QUERY'},[channel.port2]);
+    })));
+    const activating = windows.length > 0 && safe.every(Boolean);
+    event.ports[0]?.postMessage({activating});
+    if (activating) await self.skipWaiting();
+  })());
 });
 self.addEventListener('install', (event) => {
   // An incomplete build must not replace a previously usable offline shell.
