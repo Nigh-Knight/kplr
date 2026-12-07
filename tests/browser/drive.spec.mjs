@@ -216,6 +216,12 @@ test('normal Google flow discovers private key across fresh devices without reco
     await expect(other.getByRole('link',{name:'Activity',exact:true})).toHaveCount(0);
     await other.getByRole('button',{name:/Notifications/}).click();
     await expect(other.getByRole('dialog',{name:'Notifications'})).toBeVisible();
+    await other.getByText('Diagnostics',{exact:true}).click();
+    await other.getByRole('button',{name:'Review diagnostics',exact:true}).click();await idle(other);
+    await expect(other.locator('#activity-diagnostics-text')).toContainText('recorded files');
+    await expect(other.locator('#activity-diagnostics-text')).not.toContainText('"files":');
+    await other.getByRole('button',{name:'Save report to this library'}).click();await idle(other);
+    await expect(other.locator('#activity-list')).toContainText('Diagnostic summary saved');
     const notifications=await other.locator('#activity-list > section').count();
     expect(notifications).toBeGreaterThan(0);
     await other.getByRole('button',{name:'Dismiss notification',exact:true}).first().click();

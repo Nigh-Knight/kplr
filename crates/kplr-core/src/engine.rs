@@ -409,13 +409,52 @@ impl Engine {
         event(&mut cat, "warn", "catalog_restored_verify_all_files", None);
         self.save(&cat, PutCondition::Absent).await
     }
+    /// Persist a bounded, count-only report in the encrypted authoritative catalog.
+    /// Never accepts free-form browser errors or filenames from the caller.
+    pub async fn record_diagnostic_report(&self) -> Result<DiagnosticReport> {
+        let (mut cat, etag) = self.load().await?;
+        let report = DiagnosticReport {
+            id: identifier(),
+            at_ms: now_ms(),
+            revision: cat.revision,
+            files: cat.files.len(),
+            unavailable: cat
+                .files
+                .iter()
+                .filter(|f| f.health == "unrecoverable")
+                .count(),
+            degraded: cat.files.iter().filter(|f| f.health == "degraded").count(),
+            failed_jobs: cat
+                .jobs
+                .iter()
+                .filter(|j| j.state == JobState::Failed)
+                .count(),
+            unknown: cat
+                .files
+                .iter()
+                .filter(|f| f.verified_at_ms.is_none())
+                .count(),
+        };
+        cat.reports.push(report.clone());
+        if cat.reports.len() > 20 {
+            cat.reports.drain(..cat.reports.len() - 20);
+        }
+        event(
+            &mut cat,
+            "info",
+            "diagnostic_report_saved",
+            Some(report.id.clone()),
+        );
+        self.commit(cat, etag).await?;
+        Ok(report)
+    }
     pub async fn diagnostics(&self) -> Result<serde_json::Value> {
         let cat = self.snapshot().await?;
         Ok(
             serde_json::json!({"format":1,"generated_at_ms":now_ms(),"revision":cat.revision,
             "files":cat.files.iter().map(|f| serde_json::json!({"id":f.id,"health":f.health,"verified_at_ms":f.verified_at_ms,"pieces":f.chunks.iter().map(|c|c.shards.len()).sum::<usize>()})).collect::<Vec<_>>(),
             "jobs":cat.jobs.iter().map(|j|serde_json::json!({"id":j.id,"state":j.state,"attempts":j.attempts,"due_ms":j.not_before_ms,"updated_at_ms":j.updated_at_ms,"error":j.last_error})).collect::<Vec<_>>(),
-            "events":cat.events,"recovery_copy_at_ms":cat.recovery_copy_at_ms,"checkpoint_at_ms":cat.checkpoint_at_ms,
+            "reports":cat.reports,"events":cat.events,"recovery_copy_at_ms":cat.recovery_copy_at_ms,"checkpoint_at_ms":cat.checkpoint_at_ms,
             "limits":{"executor":"only while a client executor is running","file_bytes":MAX_FILE_BYTES,"source_deletion":"never automatic"}}),
         )
     }
@@ -787,7 +826,18 @@ fn validate_catalog(cat: &Catalog) -> Result<()> {
         || cat.files.len() > 10000
         || cat.jobs.len() > 10000
         || cat.events.len() > 200
+        || cat.reports.len() > 20
     {
+        return Err(Error::Integrity);
+    }
+    if cat.reports.iter().any(|r| {
+        !valid_id(&r.id)
+            || r.files > 10000
+            || r.unavailable > r.files
+            || r.degraded > r.files
+            || r.unknown > r.files
+            || r.failed_jobs > 10000
+    }) {
         return Err(Error::Integrity);
     }
     let mut ids = BTreeSet::new();

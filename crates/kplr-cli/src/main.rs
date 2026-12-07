@@ -237,6 +237,24 @@ async fn run(cli: Cli) -> AppResult<()> {
             );
         }
         Command::Diagnostics => json(&bounded(engine.diagnostics()).await?)?,
+        Command::Logs { json: machine } => {
+            let catalog = bounded(engine.snapshot()).await?;
+            if machine {
+                json(&serde_json::json!({"events":catalog.events,"reports":catalog.reports}))?;
+            } else {
+                for event in catalog.events {
+                    println!(
+                        "{} [{}] {}",
+                        event.at_ms,
+                        local_files::text(&event.level),
+                        local_files::text(&event.code)
+                    );
+                }
+                for report in catalog.reports {
+                    println!("Report {} at {}: {} files; {} unavailable, {} degraded, {} unverified; {} failed jobs",local_files::text(&report.id),report.at_ms,report.files,report.unavailable,report.degraded,report.unknown,report.failed_jobs);
+                }
+            }
+        }
         Command::Rename { id, name } => {
             bounded(engine.rename(&id, name)).await?;
             println!("Catalog name updated; stored content unchanged.");

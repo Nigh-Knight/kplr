@@ -75,6 +75,8 @@ pub struct Catalog {
     pub files: Vec<FileRecord>,
     pub jobs: Vec<Job>,
     pub events: Vec<Event>,
+    #[serde(default)]
+    pub reports: Vec<DiagnosticReport>,
     pub recovery_copy_at_ms: Option<u64>,
     /// Same-provider checkpoint; never evidence of independent account recovery.
     #[serde(default)]
@@ -88,6 +90,7 @@ impl Default for Catalog {
             files: vec![],
             jobs: vec![],
             events: vec![],
+            reports: vec![],
             recovery_copy_at_ms: None,
             checkpoint_at_ms: None,
         }
@@ -177,6 +180,18 @@ pub struct ShardMove {
     pub sha256: String,
     pub len: usize,
 }
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DiagnosticReport {
+    pub id: String,
+    pub at_ms: u64,
+    pub revision: u64,
+    pub files: usize,
+    pub unavailable: usize,
+    pub degraded: usize,
+    pub failed_jobs: usize,
+    pub unknown: usize,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Event {
     pub at_ms: u64,

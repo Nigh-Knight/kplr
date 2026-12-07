@@ -235,6 +235,15 @@ impl Vault {
         self.engine.restore_catalog().await.map_err(js_error)
     }
 
+    pub async fn record_diagnostic_report(&self) -> Result<String, JsValue> {
+        json(
+            &self
+                .engine
+                .record_diagnostic_report()
+                .await
+                .map_err(js_error)?,
+        )
+    }
     pub async fn diagnostics(&self) -> Result<String, JsValue> {
         json(&self.engine.diagnostics().await.map_err(js_error)?)
     }

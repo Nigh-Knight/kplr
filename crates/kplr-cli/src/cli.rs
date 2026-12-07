@@ -81,6 +81,11 @@ pub enum Command {
     RestoreCatalog,
     /// Emit redacted diagnostic JSON (no filenames, keys, URLs or credentials).
     Diagnostics,
+    /// Read redacted durable events and saved diagnostic summaries from this library.
+    Logs {
+        #[arg(long)]
+        json: bool,
+    },
     /// Rename catalog metadata without changing stored content.
     Rename { id: String, name: String },
 }

@@ -294,6 +294,31 @@ fn same_provider_checkpoint_is_not_independent_and_restores_only_missing_primary
     });
 }
 #[test]
+fn diagnostic_reports_are_bounded_count_only_and_shared_between_clients() {
+    block_on(async {
+        let (e, s, key) = fixture();
+        e.initialize().await.unwrap();
+        e.upload(
+            "PRIVATE_FILENAME_DO_NOT_REPORT".into(),
+            b"PRIVATE_CONTENT",
+            Policy::default(),
+        )
+        .await
+        .unwrap();
+        for _ in 0..23 {
+            e.record_diagnostic_report().await.unwrap();
+        }
+        let other = engine_with(&s, key);
+        let cat = other.snapshot().await.unwrap();
+        assert_eq!(cat.reports.len(), 20);
+        assert_eq!(cat.reports[0].files, 1);
+        let redacted = other.diagnostics().await.unwrap().to_string();
+        assert!(!redacted.contains("PRIVATE_FILENAME"));
+        assert!(!redacted.contains("PRIVATE_CONTENT"));
+        assert!(!redacted.contains(&hex_key(&key)));
+    });
+}
+#[test]
 fn conflict_does_not_lose_prior_catalog_or_delete_accepted_objects() {
     block_on(async {
         let (e, s, _) = fixture();

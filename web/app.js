@@ -5,6 +5,7 @@ import { validateDriveKit, driveViewConfig, exportConnection, assertDriveAuthori
 import { rememberedGoogle, rememberGoogle, forgetGoogle } from './device-state.js';
 import { watchForUpdates } from './updates.js';
 import { operationUI } from './operation-ui.js';
+import { diagnosticSummary } from './diagnostics.js';
 
 
 const $ = (id) => document.getElementById(id);
@@ -207,6 +208,7 @@ function updateSessionControls() {
   $('kit-confirm-label').hidden = !state.kitDownloaded;
   $('normal-google').disabled = state.busy || !state.runtime || !publicClientId;
   $('activity-diagnostics').disabled = !connected || state.busy;
+  $('save-diagnostic-report').disabled = !connected || state.busy;
   if (!developerMode) $('connection-replacement').hidden = true;
 }
 
@@ -704,8 +706,12 @@ $('notifications-open').addEventListener('click', () => {
 });
 $('activity-diagnostics').addEventListener('click', () => run('Reading diagnostic details…', async () => {
   requireSession();
-  $('activity-diagnostics-text').textContent = JSON.stringify(JSON.parse(await state.vault.diagnostics()), null, 2);
+  $('activity-diagnostics-text').textContent = diagnosticSummary(JSON.parse(await state.vault.diagnostics()));
   $('activity-diagnostics-text').hidden = false;
+}));
+$('save-diagnostic-report').addEventListener('click', () => run('Saving a diagnostic summary…',async()=>{
+  requireSession();await state.vault.record_diagnostic_report();await refresh();
+  message('Diagnostic summary saved in this encrypted library. An authorized compatible CLI can retrieve it with kplr logs. It was not sent to a developer inbox.');
 }));
 async function protectCatalog() {
   if (developerMode || !bootstrap?.drive.recovery_id || !state.vault || !googleAuth || googleAuth.expiresAt <= Date.now() || checkpointRevision === state.catalog?.revision || Date.now() < checkpointRetryAt) return;
