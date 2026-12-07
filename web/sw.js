@@ -9,6 +9,9 @@ const ROOT = new URL('./', self.location.href);
 const ALLOWED = new Set(ASSETS.map((path) => new URL(path, ROOT).href));
 const INDEX = new URL('./index.html', ROOT).href;
 
+self.addEventListener('message', event => {
+  if (event.data?.type === 'KPLR_ACTIVATE_UPDATE') event.waitUntil(self.skipWaiting());
+});
 self.addEventListener('install', (event) => {
   // An incomplete build must not replace a previously usable offline shell.
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)));

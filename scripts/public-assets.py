@@ -6,7 +6,7 @@ import json
 import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
-SHELL = ['index.html', 'privacy.html', 'terms.html', 'google-drive-setup.html', 'app.js', 'safety.js', 'google-auth.js', 'drive-session.js', 'device-state.js', 'public-config.json', 'icon-map.js', 'styles.css', 'manifest.webmanifest', 'sw.js', '_headers', 'pkg/kplr_wasm.js', 'pkg/kplr_wasm_bg.wasm']
+SHELL = ['index.html', 'privacy.html', 'terms.html', 'google-drive-setup.html', 'app.js', 'safety.js', 'google-auth.js', 'drive-session.js', 'device-state.js', 'updates.js', 'public-config.json', 'icon-map.js', 'styles.css', 'manifest.webmanifest', 'sw.js', '_headers', 'pkg/kplr_wasm.js', 'pkg/kplr_wasm_bg.wasm']
 FONTS = ['Rajdhani-Medium.woff2', 'Rajdhani-SemiBold.woff2', 'Rajdhani-Bold.woff2', 'Michroma-Regular.woff2', 'OFL.txt', 'Michroma-OFL.txt', 'README.txt']
 MATERIALS = ['brushed.webp', 'anodized.webp', 'graphite.webp', 'paper.webp', 'wordmark.png', 'library-title.png', 'connections-title.png', 'jobs-title.png', 'recovery-title.png', 'connect-title.png', 'app-192.png', 'app-512.png', 'provenance.json', 'README.txt']
 ICON_NOTICES = ['AUTHORS', 'CONTRIBUTORS', 'COPYING', 'README.md', 'index.theme', 'manifest.json']

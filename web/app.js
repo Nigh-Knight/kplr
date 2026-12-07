@@ -3,6 +3,7 @@ import { ICONS } from './icon-map.js';
 import { loadGoogleIdentity, authorizeGoogle } from './google-auth.js';
 import { validateDriveKit, driveViewConfig, exportConnection, assertDriveAuthorization } from './drive-session.js';
 import { rememberedGoogle, rememberGoogle, forgetGoogle } from './device-state.js';
+import { watchForUpdates } from './updates.js';
 
 
 const $ = (id) => document.getElementById(id);
@@ -15,6 +16,8 @@ document.querySelectorAll('[data-developer]').forEach(element => { element.hidde
 $('normal-connect').hidden = developerMode;
 const activity = [];
 let unreadNotifications = 0;
+let applyUpdate = null;
+let updatePendingReload = false;
 let publicClientId = '';
 let bootstrap = null;
 let normalOpening = false;
@@ -62,9 +65,10 @@ function message(text, type = '') {
   renderActivity();
 }
 function renderActivity() {
-  $('notification-count').textContent = String(Math.min(unreadNotifications, 99));
-  $('notification-count').hidden = !unreadNotifications;
-  $('notifications-open').setAttribute('aria-label', unreadNotifications ? `Notifications, ${unreadNotifications} unread` : 'Notifications');
+  const count = unreadNotifications + (applyUpdate ? 1 : 0);
+  $('notification-count').textContent = String(Math.min(count, 99));
+  $('notification-count').hidden = !count;
+  $('notifications-open').setAttribute('aria-label', count ? `Notifications, ${count} unread` : 'Notifications');
   $('activity-list').replaceChildren();
   for (const item of activity) {
     const entry = el('section', null, `notice ${item.type}`);
@@ -670,6 +674,22 @@ $('normal-forget').addEventListener('click', () => {
     await forgetGoogle(); state.locking = true; location.reload();
   });
 });
+function safeUpdateReload() {
+  if (state.busy) { updatePendingReload = true; $('update-feedback').textContent = 'Update ready. Reload after the current operation finishes.'; return; }
+  if ((state.draft || (state.config && !state.kitExported && !bootstrap)) && !window.confirm('Save your prepared recovery key before reloading. Reload anyway?')) return;
+  state.locking = true; location.reload();
+}
+$('update-reload').addEventListener('click', async () => {
+  if (!applyUpdate) return;
+  if (state.busy) { $('update-feedback').textContent = 'Finish the current operation before updating.'; return; }
+  if (state.draft || (state.config && !state.kitExported && !bootstrap)) {
+    $('update-feedback').textContent = 'Save your prepared recovery kit first. Updating would forget unsaved setup information.';
+    return;
+  }
+  if (updatePendingReload) { safeUpdateReload(); return; }
+  $('update-feedback').textContent = 'Activating the update…';
+  await applyUpdate();
+});
 $('notifications-open').addEventListener('click', () => {
   unreadNotifications = 0; renderActivity(); showDialog($('notifications-dialog'));
 });
@@ -970,7 +990,14 @@ try {
   updateSessionControls();
 } catch { $('build-error').hidden = false; }
 if ('serviceWorker' in navigator && window.isSecureContext) {
-  navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
+  watchForUpdates({
+    available: activate => {
+      applyUpdate = activate; $('update-notice').hidden = false;
+      message('Update available. Open notifications and reload when you are ready.');
+    },
+    reload: safeUpdateReload,
+    unavailable: () => { $('update-feedback').textContent = 'This update is no longer waiting. Close and reopen kplr when your work is finished.'; },
+  }).catch(() => {
     $('install-status').textContent = 'Offline shell caching is unavailable in this browser session. Online file operations can still work.';
   });
 }
