@@ -16,7 +16,8 @@ Status is evidence, not aspiration. This branch is a locally tested first releas
 - [x] Legacy synthetic compatibility checks and explicit non-destructive recovery instructions.
 - [x] Formatting, locked builds, clippy, Core/transport/CLI/legacy/browser/TUI tests, actual launch and responsive review.
 - [ ] Independent paid safety review. Two review attempts stopped before findings because the configured model route returned insufficient credit; no signoff is claimed.
-- [ ] Live provider qualification, browser-origin CORS qualification, and Cloudflare Pages deployment. These require credentials/account/project approval.
+- [x] User-approved Cloudflare Pages deployment at https://kplr.pages.dev; Google OAuth External/In production configured with real public URLs and origin. No billing attached or paid add-ons.
+- [ ] Actual Google app consent and disposable Drive/appData readback/CAS/CORS qualification; still not claimed from synthetic tests.
 
 ## Verified locally
 
@@ -30,7 +31,7 @@ Status is evidence, not aspiration. This branch is a locally tested first releas
 - `KPLR_TEST_PORT=14174 nix develop --command npx playwright test`: 6 scenarios passed, including normal appData discovery across fresh browsers and automatic missing-catalog repair. Existing real Rust loopback flow retains PWA ↔ CLI recovery/rotation, responsive/axe/offline checks. Four Drive scenarios use real WASM with intercepted synthetic Google responses: prepared-kit/reload completion, exact recovery, kit/token exclusion, expiry, cancellation, rejected-token reauthorization, and fail-closed stale-write checks. No live Google requests were made.
 - `nix build --no-link`: passed for the native package.
 
-All test data used disposable temporary directories or synthetic fixtures. No personal catalog, private file listing, provider secret, account mutation, live upload, deployment, or paid resource was used.
+Application tests used disposable local directories or synthetic fixtures. No personal catalog/listing or old provider secret was read, and no live Drive upload/appData mutation performed. Separately, user-approved Google project/OAuth configuration and Cloudflare Pages deployment were performed; no billing or paid add-ons.
 
 ## Approval-dependent, not silently complete
 
@@ -45,7 +46,7 @@ All test data used disposable temporary directories or synthetic fixtures. No pe
 
 - Whole-file Core/WASM API is capped at 32 MiB; large-file streaming/range workflows are not implemented.
 - Development providers simulate four failure domains on one disk and are not archival redundancy.
-- S3 catalog primary/recovery policy accepts dev or R2; other S3 endpoints blob-only. Separate normal Drive flow uses private appData bootstrap and automatic per-session disposable CAS qualification after connection consent. Same-account catalog checkpoints repair missing metadata, not account loss; independent recovery/mixed-provider/CLI Drive sessions remain unfinished. Actual Google consent/GIS/CORS/CAS is unverified. Public OAuth client exists but Google publishing is blocked pending complete Branding URLs; no Pages deployment.
+- S3 catalog primary/recovery policy accepts dev or R2; other S3 endpoints blob-only. Separate normal Drive flow uses private appData bootstrap and automatic per-session disposable CAS qualification after connection consent. Same-account catalog checkpoints repair missing metadata, not account loss; independent recovery/mixed-provider/CLI Drive sessions remain unfinished. Actual Google consent/GIS/CORS/CAS is unverified. Public OAuth client is In production; Pages deployment and Branding URLs completed with approval. Actual Google account flow remains unverified.
 - No automatic local source deletion; no recipient-facing viewer; no secret persistence in browser storage; no full-library offline mirror.
 - No provider capacity discovery/OAuth refresh, registered module heartbeats, policy-driven recurring expiry rules, or orphan-object cleanup. Failed uploads/CAS conflicts may leave unreferenced objects, intentionally retained rather than risking deletion. Rotation jobs execute automatically when due under `run --watch`, but users currently schedule them explicitly.
 - Native upload currently exposes confidentiality/redundancy flags; importance/replaceability/placement control is available in Core/PWA, not all CLI/TUI actions. TUI upload and provider-editing forms are not implemented; use CLI upload and explicitly selected configuration/reconnect.
