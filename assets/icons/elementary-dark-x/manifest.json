@@ -563,6 +563,46 @@
       "bytes": 2764,
       "sha256": "179ac13cbe1519dfa8b12c9285eae3909e7803f1a0c4b105f6d8f397a6f7a9f4",
       "modified": false
+    },
+    {
+      "role": "notifications",
+      "path": "apps/48/xfce4-notifyd.png",
+      "source_path": "apps/48/xfce4-notifyd.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 3970,
+      "sha256": "01fb950aaf355b696042ba39aedc328be200a8d7b2b87e8f68d3908d921bdeba",
+      "modified": false
+    },
+    {
+      "role": "connections",
+      "path": "status/48/network-wired.png",
+      "source_path": "status/48/network-wired.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 1321,
+      "sha256": "d7d3c5503602ae3b3b0d7e53da5bd3ab1078887c570fe27179c9a99bf75e803b",
+      "modified": false
+    },
+    {
+      "role": "cancel",
+      "path": "actions/48/process-stop.png",
+      "source_path": "actions/48/process-stop.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 3234,
+      "sha256": "a2706082f1ecf35f6d4a82a23f56c7bec5a49079c8f66380c84283c2929b39b0",
+      "modified": false
+    },
+    {
+      "role": "check",
+      "path": "actions/48/dialog-ok.png",
+      "source_path": "actions/48/dialog-ok.png",
+      "width": 48,
+      "height": 48,
+      "bytes": 1774,
+      "sha256": "e3357a416fc00d1f2a6b1dd4e6609b854755d5fbec1697d0a78e99f0a813d18c",
+      "modified": false
     }
   ],
   "missing_source_sizes": [

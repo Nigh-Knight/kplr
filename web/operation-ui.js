@@ -6,12 +6,12 @@ export function operationUI({onCancel}) {
   const elapsed=document.getElementById('operation-elapsed');
   const cancel=document.getElementById('operation-cancel');
   let started=0,timer,wake;
-  const requestCancel=()=>{onCancel();cancel.disabled=true;cancel.textContent='Stopping after the current request…';};
+  const requestCancel=()=>{onCancel();cancel.disabled=true;cancel.querySelector('span').textContent='Stopping after the current request…';};
   cancel.addEventListener('click',requestCancel);
   dialog.addEventListener('cancel',event=>{event.preventDefault();requestCancel();});
   return {
     async start(text){
-      label.textContent=text;started=Date.now();cancel.disabled=false;cancel.textContent='Cancel operation';
+      label.textContent=text;started=Date.now();cancel.disabled=false;cancel.querySelector('span').textContent='Cancel operation';
       elapsed.textContent='Starting…';dialog.showModal();
       timer=setInterval(()=>{elapsed.textContent=`${Math.floor((Date.now()-started)/1000)} seconds elapsed`;},1000);
       try{wake=await navigator.wakeLock?.request('screen');}catch{/* Browsers can refuse; never make it a prerequisite. */}

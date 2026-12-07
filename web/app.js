@@ -76,7 +76,14 @@ function renderActivity() {
   $('activity-list').replaceChildren();
   for (const item of activity) {
     const entry = el('section', null, `notice ${item.type}`);
-    entry.append(el('p', item.text), el('p', date(item.at), 'caption'));
+    const dismiss = action('', () => {
+      const index=activity.indexOf(item); if(index>=0) activity.splice(index,1);
+      renderActivity();
+    }, 'notification-dismiss icon-button');
+    dismiss.setAttribute('aria-label','Dismiss notification');
+    const cross=document.createElement('img');cross.src='./icons/elementary/actions/48/process-stop.png';cross.alt='';
+    dismiss.append(cross);
+    entry.append(dismiss, el('p', item.text), el('p', date(item.at), 'caption'));
     $('activity-list').append(entry);
   }
 }

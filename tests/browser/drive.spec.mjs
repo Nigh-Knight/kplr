@@ -216,6 +216,10 @@ test('normal Google flow discovers private key across fresh devices without reco
     await expect(other.getByRole('link',{name:'Activity',exact:true})).toHaveCount(0);
     await other.getByRole('button',{name:/Notifications/}).click();
     await expect(other.getByRole('dialog',{name:'Notifications'})).toBeVisible();
+    const notifications=await other.locator('#activity-list > section').count();
+    expect(notifications).toBeGreaterThan(0);
+    await other.getByRole('button',{name:'Dismiss notification',exact:true}).first().click();
+    await expect(other.locator('#activity-list > section')).toHaveCount(notifications-1);
     const a11y=await new AxeBuilder({page:other}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();expect(a11y.violations.map(v=>v.id)).toEqual([]);
     await other.setViewportSize({width:390,height:844});await other.screenshot({path:info.outputPath('normal-activity.png'),fullPage:true});
     await other.getByRole('button',{name:'Close notifications'}).click();

@@ -19,7 +19,7 @@
     <a class="brand nameplate" href="#library" aria-label="kplr library"><img class="wordmark" src="./materials/wordmark.png" alt="kplr"></a>
     <nav aria-label="Main navigation">
       <a href="#library" data-route="library"><span class="porthole"><img src="./icons/elementary/places/48/folder.png" width="32" height="32" alt=""></span><span>Library</span></a>
-      <a href="#providers" data-route="providers"><span class="porthole"><img src="./icons/elementary/places/48/network-workgroup.png" width="32" height="32" alt=""></span><span>Connections</span></a>
+      <a href="#providers" data-route="providers"><span class="porthole"><img src="./icons/elementary/status/48/network-wired.png" width="32" height="32" alt=""></span><span>Connections</span></a>
       <a href="#jobs" data-route="jobs" data-developer hidden><span class="porthole"><img src="./icons/elementary/actions/48/system-run.png" width="32" height="32" alt=""></span><span>Jobs</span></a>
       <a href="#settings" data-route="settings" data-developer hidden><span class="porthole"><img src="./icons/elementary/actions/48/document-revert.png" width="32" height="32" alt=""></span><span>Recovery</span></a>
     </nav>
@@ -29,7 +29,7 @@
     <header class="session-bar">
       <a class="mobile-brand nameplate" href="#library" aria-label="kplr library"><img class="wordmark" src="./materials/wordmark.png" alt="kplr"></a>
       <span id="session-state">Not connected</span>
-      <div class="toolbar"><button id="notifications-open" type="button" class="quiet" aria-label="Notifications" aria-haspopup="dialog"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5zM10 20h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span id="notification-count" hidden>0</span></button><button id="refresh" class="quiet" hidden><img src="./icons/elementary/actions/48/view-refresh.png" width="24" height="24" alt="">Refresh</button><button id="lock" class="quiet" hidden><img src="./icons/elementary/status/48/locked.png" width="24" height="24" alt="">End session</button></div>
+      <div class="toolbar"><button id="notifications-open" type="button" class="quiet" aria-label="Notifications" aria-haspopup="dialog"><img src="./icons/elementary/apps/48/xfce4-notifyd.png" width="24" height="24" alt=""><span id="notification-count" hidden>0</span></button><button id="refresh" class="quiet" hidden><img src="./icons/elementary/actions/48/view-refresh.png" width="24" height="24" alt="">Refresh</button><button id="lock" class="quiet" hidden><img src="./icons/elementary/status/48/locked.png" width="24" height="24" alt="">End session</button></div>
     </header>
     <main id="main" tabindex="-1">
       <div id="offline" class="notice warning" role="status" hidden>You’re offline. The shell is available, but your library and file operations need a connection. Reconnect, then refresh.</div>
@@ -40,7 +40,7 @@
         <progress id="progress" aria-label="Operation in progress"></progress>
         <p id="operation-guidance">Keep kplr open until this finishes. Leaving the app or locking your phone can interrupt the transfer.</p>
         <p id="operation-elapsed" role="status" aria-live="polite"></p>
-        <button id="operation-cancel" type="button" class="danger">Cancel operation</button>
+        <button id="operation-cancel" type="button" class="danger"><img src="./icons/elementary/actions/48/process-stop.png" width="32" height="32" alt=""><span>Cancel operation</span></button>
         <p class="caption">Cancellation stops further steps after the current request. An upload may already have been saved; kplr will refresh before retrying. Original files are never deleted.</p>
       </dialog>
 
@@ -74,7 +74,7 @@
       </section>
 
       <dialog id="notifications-dialog" aria-labelledby="activity-heading">
-        <div class="dialog-heading"><h2 id="activity-heading">Notifications</h2><button type="button" class="icon-button" data-close aria-label="Close notifications">Close</button></div>
+        <div class="dialog-heading"><h2 id="activity-heading">Notifications</h2><button type="button" class="icon-button" data-close aria-label="Close notifications"><img src="./icons/elementary/actions/48/process-stop.png" width="32" height="32" alt=""></button></div>
         <p class="evidence">Your transfers and anything that needs your attention. kplr handles the steps while this app is open.</p>
         <div id="update-notice" class="notice" hidden><p>A new version of kplr is ready. Reload to update this app. Your remote library and remembered connection will be kept.</p><button id="update-reload" type="button" class="primary">Reload to update</button><p id="update-feedback" role="status"></p></div>
         <div id="activity-list" role="log" aria-live="polite"></div>
@@ -134,7 +134,7 @@
   </div>
 
   <dialog id="upload-dialog" aria-labelledby="upload-title">
-    <div class="dialog-heading"><h2 id="upload-title">Add files</h2><button class="icon-button" data-close aria-label="Close upload"><img src="./icons/elementary/actions/48/window-close.png" width="28" height="28" alt=""></button></div>
+    <div class="dialog-heading"><h2 id="upload-title">Add files</h2><button class="icon-button" data-close aria-label="Close upload"><img src="./icons/elementary/actions/48/process-stop.png" width="28" height="28" alt=""></button></div>
     <form id="upload-form">
       <label>Choose files<input id="upload-files" type="file" multiple required></label><p class="caption">Up to 32 MiB per file. Files are processed one at a time; keep this page open.</p>
       <fieldset><legend>Protection</legend><div class="field-pair"><label>Confidentiality<select id="confidentiality"><option value="encrypted">Encrypted (recommended)</option><option value="plain">Not encrypted</option></select></label><label>Redundancy<select id="redundancy"><option value="resilient">Resilient · 2 data + 1 parity</option><option value="single">Single copy</option></select></label></div><p id="policy-note" class="caption"></p></fieldset>
@@ -146,7 +146,7 @@
   </dialog>
 
   <dialog id="file-dialog" aria-labelledby="file-title">
-    <div class="dialog-heading"><h2 id="file-title"></h2><button class="icon-button" data-close aria-label="Close file details"><img src="./icons/elementary/actions/48/window-close.png" width="28" height="28" alt=""></button></div>
+    <div class="dialog-heading"><h2 id="file-title"></h2><button class="icon-button" data-close aria-label="Close file details"><img src="./icons/elementary/actions/48/process-stop.png" width="28" height="28" alt=""></button></div>
     <div id="file-details"></div>
   </dialog>
   <noscript><div class="noscript">kplr needs JavaScript and WebAssembly to run the local file engine. Your files have not been connected.</div></noscript>
