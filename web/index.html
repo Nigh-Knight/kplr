@@ -35,7 +35,14 @@
       <div id="offline" class="notice warning" role="status" hidden>You’re offline. The shell is available, but your library and file operations need a connection. Reconnect, then refresh.</div>
       <div id="build-error" class="notice warning" hidden>The file engine could not load. Reconnect and reload. If you’re running kplr locally, build the WASM package first.</div>
       <div id="notice" class="notice" role="status" aria-live="polite" aria-atomic="true" hidden></div>
-      <div id="progress" class="operation" role="status" aria-live="polite" hidden><progress aria-label="Operation in progress"></progress><span id="progress-label"></span><span class="muted">Keep this page open.</span></div>
+      <dialog id="operation-dialog" aria-labelledby="progress-label" aria-describedby="operation-guidance">
+        <h2 id="progress-label">Working…</h2>
+        <progress id="progress" aria-label="Operation in progress"></progress>
+        <p id="operation-guidance">Keep kplr open until this finishes. Leaving the app or locking your phone can interrupt the transfer.</p>
+        <p id="operation-elapsed" role="status" aria-live="polite"></p>
+        <button id="operation-cancel" type="button" class="danger">Cancel operation</button>
+        <p class="caption">Cancellation stops further steps after the current request. An upload may already have been saved; kplr will refresh before retrying. Original files are never deleted.</p>
+      </dialog>
 
       <section id="view-library" class="view" aria-labelledby="library-heading">
         <div class="page-heading"><div><h1 id="library-heading"><span class="sr-only">Your library</span><img class="section-title" src="./materials/library-title.png" alt=""></h1><p class="subtitle">Stored with care. Recovered with evidence.</p></div><button id="upload-open" class="primary" hidden><img src="./icons/elementary/actions/48/list-add.png" width="28" height="28" alt="">Add files</button></div>

@@ -4,6 +4,7 @@ import { loadGoogleIdentity, authorizeGoogle } from './google-auth.js';
 import { validateDriveKit, driveViewConfig, exportConnection, assertDriveAuthorization } from './drive-session.js';
 import { rememberedGoogle, rememberGoogle, forgetGoogle } from './device-state.js';
 import { watchForUpdates } from './updates.js';
+import { operationUI } from './operation-ui.js';
 
 
 const $ = (id) => document.getElementById(id);
@@ -32,6 +33,9 @@ let googleExpiryTimer;
 let drivePlanDownloaded = false;
 let driveCandidate = null;
 let driveCandidateIdentity = null;
+let cancelRequested = false;
+const operation = operationUI({onCancel:()=>{cancelRequested=true;}});
+function cancellationPoint() { if (cancelRequested) throw new UserError('Operation stopped. A request already sent may have completed. Refresh the library before retrying; originals are unchanged.'); }
 
 function el(tag, text, className) {
   const element = document.createElement(tag);
@@ -94,20 +98,16 @@ async function run(label, work, onError) {
   if (state.busy) return;
   state.busy = true;
   $('notice').hidden = true;
-  $('progress-label').textContent = label;
-  $('progress').hidden = false;
+  cancelRequested = false;
   document.body.setAttribute('aria-busy', 'true');
-  const dialog = document.querySelector('dialog[open]');
-  const dialogProgress = el('p', `${label} Keep this page open.`, 'notice');
-  dialogProgress.setAttribute('role', 'status');
-  dialog?.prepend(dialogProgress);
+  operation.start(label);
   const disabled = new Map();
   document.querySelectorAll('button, form input, form select').forEach((control) => {
-    if (control.id === 'lock' || control.hasAttribute('data-close')) return;
+    if (control.id === 'operation-cancel') return;
     disabled.set(control, control.disabled);
     control.disabled = true;
   });
-  try { await work(); }
+  try { await work(); cancellationPoint(); }
   catch (error) {
     if (error?.name === 'Unauthorized' && state.config?.kind === 'google-drive') {
       googleAuth = null;
@@ -123,8 +123,10 @@ async function run(label, work, onError) {
     if (!developerMode && !normalOpening && bootstrap && googleAuth?.expiresAt > Date.now()) await protectCatalog();
     state.busy = false;
     for (const [control, wasDisabled] of disabled) if (control.isConnected) control.disabled = wasDisabled;
-    $('progress').hidden = true;
-    dialogProgress.remove();
+    operation.stop();
+    if (cancelRequested && state.vault) {
+      try { await refresh(); } catch { state.stale = true; }
+    }
     document.body.removeAttribute('aria-busy');
     updateSessionControls();
   }
@@ -725,6 +727,7 @@ async function progressForegroundJobs() {
   foregroundRunning = true;
   await run('Moving your stored file safely. Keep this app open…', async () => {
     for (let pass = 0; pass < 8; pass++) {
+      cancellationPoint();
       const count = await state.vault.run_jobs();
       await refresh();
       if (!count) break;
@@ -841,11 +844,13 @@ $('upload-form').addEventListener('submit', (event) => {
       throw new UserError(`This policy needs ${needed} ${needed === 1 ? 'provider' : 'independent providers'}. Adjust placement or redundancy.`);
     }
     for (const file of files) {
+      cancellationPoint();
       $('progress-label').textContent = `Uploading file ${completed + 1} of ${files.length}…`;
       const content = new Uint8Array(await file.arrayBuffer());
       try { await state.vault.upload(file.name, content, JSON.stringify(policy)); }
       finally { content.fill(0); }
       completed++;
+      cancellationPoint();
     }
     await refresh();
     $('upload-files').value = '';
@@ -936,7 +941,7 @@ $('download-diagnostics').addEventListener('click', () => {
   if (state.diagnostics) downloadBlob(state.diagnostics, 'kplr-diagnostics.json', 'application/json');
 });
 document.querySelectorAll('dialog').forEach((dialog) => {
-  dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+  dialog.querySelector('[data-close]')?.addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
     if (dialogOpener?.isConnected) dialogOpener.focus();
     else $('main').focus({ preventScroll: true });

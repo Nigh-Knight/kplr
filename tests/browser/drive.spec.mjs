@@ -5,7 +5,7 @@ const TOKEN='synthetic_browser_token';
 const CLIENT='synthetic-client-123.apps.googleusercontent.com';
 const bytes=Buffer.from('Synthetic Drive browser exact bytes.\n\0\xff');
 async function idle(page){await expect(page.locator('body')).not.toHaveAttribute('aria-busy','true');}
-async function fakeGoogle(context, {ignoreCas=false,cancel=false,expires=3600,shared=null}={}) {
+async function fakeGoogle(context, {ignoreCas=false,cancel=false,expires=3600,shared=null,slowObjects=false}={}) {
   await context.route('**/public-config.json',route=>route.fulfill({contentType:'application/json',body:JSON.stringify({google_client_id:CLIENT})}));
   const objects=shared || new Map();const calls=[];let seq=0;let rejectToken=false;let signinLoads=0;
   await context.route('https://accounts.google.com/gsi/client',async route=>{
@@ -40,6 +40,7 @@ async function fakeGoogle(context, {ignoreCas=false,cancel=false,expires=3600,sh
         const payload=body.indexOf('\r\n\r\n',second)+4;
         data=body.subarray(payload,body.length-Buffer.byteLength(`\r\n--${boundary}--\r\n`));
       } else metadata=JSON.parse(req.postData());
+      if(slowObjects && metadata.properties?.some(p=>p.key==='kplr-role'&&p.value==='object')) await new Promise(resolve=>setTimeout(resolve,1800));
       if(objects.has(metadata.id))return send(409,{});
       objects.set(metadata.id,{...metadata,parents:metadata.parents||[{id:'root'}],spaces:metadata.parents?.[0]?.id==='appDataFolder'?['appDataFolder']:['drive'],labels:{trashed:false},etag:'"1"',data});
       return send(200,{id:metadata.id,etag:'"1"'});
@@ -226,6 +227,23 @@ test('normal Google flow discovers private key across fresh devices without reco
     await expect(other.locator('#notice')).toContainText('no replacement key or empty catalog');
     expect(fixture.objects.has(identity.catalog_id)).toBe(false);
   } finally {await second.close();}
+});
+
+test('slow upload keeps progress in front and cancellation skips remaining files',async({page,context})=>{
+  await fakeGoogle(context,{slowObjects:true});await page.goto('/#connect');
+  await page.locator('#normal-consent').check();await page.locator('#normal-google').click();await idle(page);
+  await page.locator('#normal-google').click();await idle(page);
+  await page.locator('#upload-open').click();
+  await page.locator('#upload-files').setInputFiles([{name:'first.bin',mimeType:'application/octet-stream',buffer:bytes},{name:'second.bin',mimeType:'application/octet-stream',buffer:bytes}]);
+  await page.locator('#upload-submit').click();
+  await expect(page.locator('#operation-dialog')).toBeVisible();
+  await expect(page.getByRole('progressbar',{name:'Operation in progress'})).toBeVisible();
+  await page.locator('#operation-cancel').click();await idle(page);
+  await expect(page.locator('#operation-dialog')).toBeHidden();
+  await page.getByRole('button',{name:'Close upload'}).click();
+  await expect(page.locator('#file-list')).toContainText('first.bin');
+  await expect(page.locator('#file-list')).not.toContainText('second.bin');
+  await expect(page.locator('#notice')).toContainText('Operation stopped');
 });
 
 test('Drive safety failure cannot initialize catalog or upload',async({page,context})=>{
