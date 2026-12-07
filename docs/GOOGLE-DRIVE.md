@@ -2,13 +2,17 @@
 
 User selected Google Drive as the first real PWA source. This is an implementation/evidence record, **not a claim that Google Drive is connected or live-verified**.
 
-## Revised normal-user flow (active)
+## Revised normal-user flow (implemented locally, live OAuth setup pending)
 
 User chose private Google `appDataFolder` bootstrap, with an **unencrypted** library key protected by Google/app authorization, not a public file. `drive.appdata` is required in addition to `drive.file`. Bootstrap name `kplr-bootstrap-v1.json`; discovery validates schema, native IDs, key, app markers, space and ETag/readback, exhausts pagination, and refuses conflicting duplicate records. Ambiguous creation reopens the same persisted key. A missing bootstrap while a marked library exists fails closed, never silently creates a replacement key. Local HTTP tests cover these cases; no live Drive storage was touched.
 
 Drive duplicate names are not atomic create-if-absent. Rechecking before/after bootstrap creation detects observed races, but cannot prove linearizable singleton creation under delayed visibility. Conflicts preserve all records and require resolution; seamless automatic conflict resolution is not claimed.
 
-Google Cloud project is now created/API enabled, no billing; see `docs/GOOGLE-SETUP.md` for OAuth Console blocker. Earlier kit flow below remains developer/legacy compatibility while normal onboarding is being replaced.
+Google Cloud project is now created/API enabled, no billing; see `docs/GOOGLE-SETUP.md` for OAuth Console blocker. Normal onboarding now uses the deployment's `web/public-config.json` client ID, Google authorization, private appData discovery/create, conditional-write check and automatic opening. IndexedDB stores only a non-secret client-ID/connected-before preference, not OAuth tokens or keys. On returning online startup it attempts one no-prompt authorization; Google may require an explicit click. A second fresh browser needs no kit. Initialized bootstrap marker prevents absent primary from being silently recreated as empty.
+
+Normal navigation is Library / Connections / Activity. Foreground due jobs progress automatically while visible/open; manual jobs/recovery and dev/S3/kit setup are retained only with `?developer=1`. Activity shows bounded in-session feedback and optional redacted diagnostics. Independent catalog backup/automatic restore is NOT implemented for a lone Drive account yet; missing initialized catalog fails closed. Existing CLI deep-management controls are unchanged.
+
+Six browser scenarios pass: revised normal cross-device discovery, remembered reload, exact recovery, missing catalog preservation, plus previous five regression scenarios. These still intercept Google, not live verification. Public client ID is intentionally empty until Console setup is completed; normal UI accurately shows the setup blocker rather than asking ordinary users to invent a client ID.
 
 ## Delivery increments
 

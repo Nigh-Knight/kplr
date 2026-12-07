@@ -2,11 +2,27 @@ import { MAX_FILE_BYTES, UserError, safeFilename, validateConfig, devConfig, err
 import { ICONS } from './icon-map.js';
 import { loadGoogleIdentity, authorizeGoogle } from './google-auth.js';
 import { validateDriveKit, driveViewConfig, exportConnection, assertDriveAuthorization } from './drive-session.js';
+import { rememberedGoogle, rememberGoogle, forgetGoogle } from './device-state.js';
 
 
 const $ = (id) => document.getElementById(id);
 const state = { runtime: null, vault: null, config: null, catalog: null, busy: false, refreshed: null, stale: false, kitExported: false, kitDownloaded: false, draft: null, kit: null, diagnostics: null, install: null, locking: false };
-const routes = ['library', 'providers', 'jobs', 'settings', 'connect'];
+const developerMode = new URL(location.href).searchParams.get('developer') === '1';
+const allRoutes = ['library', 'providers', 'jobs', 'settings', 'connect', 'activity'];
+const routes = developerMode ? allRoutes : ['library', 'providers', 'connect', 'activity'];
+document.body.classList.toggle('developer-mode', developerMode);
+document.querySelectorAll('[data-developer]').forEach(element => { element.hidden = !developerMode; });
+$('normal-connect').hidden = developerMode;
+if (developerMode) {
+  const recoveryLink = document.querySelector('[data-route="activity"]');
+  recoveryLink.href = '#settings'; recoveryLink.dataset.route = 'settings';
+  recoveryLink.lastElementChild.textContent = 'Recovery';
+}
+const activity = [];
+let publicClientId = '';
+let bootstrap = null;
+let normalOpening = false;
+let foregroundRunning = false;
 let dialogOpener = null;
 let providerNumber = 0;
 let googleAuth = null;
@@ -42,6 +58,17 @@ function message(text, type = '') {
   $('notice').className = `notice ${type}`;
   $('notice').hidden = false;
   $('notice').dataset.route = location.hash;
+  activity.unshift({ text, type, at: Date.now() });
+  activity.splice(40);
+  renderActivity();
+}
+function renderActivity() {
+  $('activity-list').replaceChildren();
+  for (const item of activity) {
+    const entry = el('section', null, `notice ${item.type}`);
+    entry.append(el('p', item.text), el('p', date(item.at), 'caption'));
+    $('activity-list').append(entry);
+  }
 }
 function date(value) { return value ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Not recorded'; }
 function bytes(value) {
@@ -83,6 +110,7 @@ async function run(label, work, onError) {
       $('google-auth-state').textContent = 'Google rejected this authorization. Authorize again, then reopen your recovery kit.';
     }
     const text = errorText(error);
+    if (!developerMode && error?.name === 'Unauthorized') $('normal-auth-state').textContent = 'Google needs you to sign in again. Your library is unchanged.';
     message(text, 'error');
     if (onError) onError(text);
   } finally {
@@ -125,7 +153,7 @@ function downloadBlob(content, name, type = 'application/octet-stream') {
 
 function route() {
   const name = routes.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'library';
-  for (const key of routes) $(`view-${key}`).hidden = key !== name;
+  for (const key of allRoutes) $(`view-${key}`).hidden = key !== name;
   document.querySelectorAll('[data-route]').forEach((link) => {
     if (link.dataset.route === name) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
@@ -158,6 +186,9 @@ function updateSessionControls() {
   $('session-state').textContent = !connected ? 'Not connected' : !navigator.onLine ? 'Offline · session open' : driveExpired ? 'Google reauthorization needed' : state.stale ? 'Connection needs attention' : kind;
   $('kit-status').textContent = state.kitExported ? 'You confirmed an independent, readable recovery kit. Keep it private.' : state.kitDownloaded ? 'Download requested. Confirm the kit actually saved and is readable; a download request alone is not evidence.' : 'No kit exported this session. Save it before you lock or reload.';
   $('kit-confirm-label').hidden = !state.kitDownloaded;
+  $('normal-google').disabled = state.busy || !state.runtime || !publicClientId;
+  $('activity-diagnostics').disabled = !connected || state.busy;
+  if (!developerMode) $('connection-replacement').hidden = true;
 }
 
 function render() {
@@ -165,6 +196,7 @@ function render() {
   renderLibrary();
   renderProviders();
   renderJobs();
+  renderActivity();
   const copy = state.catalog?.recovery_copy_at_ms;
   $('backup-state').textContent = !state.vault ? 'Connect a library to inspect recovery-copy evidence.' : !state.config.recovery ? 'No recovery-copy provider configured. Reconnect with an independent provider to enable catalog backup.' : copy ? `Last catalog-copy evidence: ${date(copy)}. It may not include later changes. Verify your independent kit separately.` : 'No successful catalog backup recorded. Make a copy and keep an independent recovery kit.';
 }
@@ -355,8 +387,8 @@ function showFile(id, reopen = true) {
       await state.vault.schedule_rotation(id, destination, dueMs, retireSource);
       await refresh();
       $('file-dialog').close();
-      location.hash = 'jobs';
-      message('Move scheduled. Run a pass when it is due; closed browsers do not execute jobs.');
+      location.hash = developerMode ? 'jobs' : 'activity';
+      message(developerMode ? 'Move scheduled. Run a pass when it is due; closed browsers do not execute jobs.' : 'Your file move is scheduled. Keep this app open; kplr handles the transfer steps automatically.');
     }, (text) => report(text, true));
   });
   rotation.append(form);
@@ -542,6 +574,106 @@ $('connect-form').addEventListener('submit', (event) => {
   });
 });
 
+// Normal-user flow: Google authorizes the source; the private remote bootstrap
+// supplies the library key. No kit export/import and no persisted bearer token.
+async function openGoogleLibrary(auth) {
+  assertDriveAuthorization(auth, publicClientId);
+  const record = JSON.parse(await state.runtime.discover_drive_library(auth.token, true));
+  if (!record) throw new UserError('The library could not be located. No local files were changed.');
+  const kit = validateDriveKit({ format:1, kind:'google-drive', client_id:publicClientId, key:record.key, drive:record.drive });
+  const candidate = state.runtime.Vault.from_drive(JSON.stringify(record.drive), record.key, auth.token);
+  try {
+    if (!record.initialized) await candidate.create_drive_folder();
+    let catalog;
+    try { catalog = JSON.parse(await candidate.snapshot()); }
+    catch (error) {
+      if (error?.name !== 'NotFound' || record.initialized) throw error;
+    }
+    $('progress-label').textContent = 'Checking your storage connection…';
+    await candidate.qualify_drive();
+    await candidate.confirm_drive_library(JSON.stringify(record));
+    if (!catalog) {
+      try { await candidate.initialize(); } catch (error) { if (error?.name !== 'Conflict') throw error; }
+      catalog = JSON.parse(await candidate.snapshot());
+    }
+    if (!record.initialized) await candidate.mark_drive_initialized(JSON.stringify(record));
+    state.vault?.free(); state.vault = candidate;
+    state.config = driveViewConfig(kit); state.catalog = catalog;
+    state.stale = false; state.refreshed = Date.now();
+    bootstrap = record; state.kitExported = true; state.kitDownloaded = false;
+    state.draft = null; googleAuth = auth;
+    clearTimeout(googleExpiryTimer);
+    googleExpiryTimer = setTimeout(() => {
+      googleAuth = null; state.stale = true;
+      $('normal-auth-state').textContent = 'Google needs authorization again. Your files are unchanged.';
+      message('Sign in to Google again to continue using this library.', 'warning');
+      updateSessionControls();
+    }, Math.max(0,auth.expiresAt-Date.now()));
+    try { await rememberGoogle(publicClientId); }
+    catch { message('This browser could not remember your connection. You can still use the library and sign in next time.', 'warning'); }
+    $('normal-forget').hidden = false;
+    $('normal-google').textContent = 'Switch Google account';
+    $('normal-auth-state').textContent = 'Connected. Your library information is stored privately in Google Drive.';
+    render(); location.hash = 'library';
+    message('Your library is ready. Files remain single-copy until independent storage is connected.');
+  } catch (error) {
+    const pending = candidate.drive_probe_pending();
+    candidate.free();
+    throw new UserError(`${errorText(error)} Your private library information has been preserved; no replacement key or empty catalog will be created for an initialized library. ${pending ? 'A small temporary connection-check object may remain in the kplr folder.' : ''}`);
+  }
+}
+async function normalAuthorization(automatic = false) {
+  normalOpening = true;
+  // Call from a real click, or one best-effort no-prompt renewal on remembered startup.
+  const pending = authorizeGoogle(publicClientId, { automatic });
+  await run(automatic ? 'Opening your remembered library…' : 'Connecting Google Drive…', async () => {
+    const auth = await pending;
+    await openGoogleLibrary(auth);
+  }, () => { $('normal-auth-state').textContent = 'Please continue with Google to finish connecting. Existing files are unchanged.'; });
+  normalOpening = false;
+}
+$('normal-google').addEventListener('click', () => {
+  if (!$('normal-consent').checked) { message('Confirm the connection permission before continuing.', 'warning'); return; }
+  if (!googleReady) {
+    run('Preparing Google sign-in…', async () => {
+      await loadGoogleIdentity(); googleReady = true;
+      $('normal-google').textContent = 'Continue with Google';
+      $('normal-auth-state').textContent = 'Ready. Continue with Google to select your account.';
+    });
+    return;
+  }
+  normalAuthorization();
+});
+$('normal-forget').addEventListener('click', () => {
+  if (state.busy) return;
+  run('Forgetting this device…', async () => {
+    await forgetGoogle(); state.locking = true; location.reload();
+  });
+});
+$('activity-diagnostics').addEventListener('click', () => run('Reading diagnostic details…', async () => {
+  requireSession();
+  $('activity-diagnostics-text').textContent = JSON.stringify(JSON.parse(await state.vault.diagnostics()), null, 2);
+  $('activity-diagnostics-text').hidden = false;
+}));
+async function progressForegroundJobs() {
+  if (developerMode || state.busy || normalOpening || foregroundRunning || !state.vault || !navigator.onLine || document.hidden) return;
+  if (state.config?.kind === 'google-drive' && (!googleAuth || googleAuth.expiresAt <= Date.now())) return;
+  const due = state.catalog?.jobs.some(job => !['complete','failed'].includes(job.state) && job.not_before_ms <= Date.now() || job.state === 'failed' && job.next_retry_ms && job.next_retry_ms <= Date.now());
+  if (!due) return;
+  foregroundRunning = true;
+  await run('Moving your stored file safely. Keep this app open…', async () => {
+    for (let pass = 0; pass < 8; pass++) {
+      const count = await state.vault.run_jobs();
+      await refresh();
+      if (!count) break;
+    }
+    const failed = state.catalog.jobs.some(job => job.state === 'failed');
+    message(failed ? 'A file move needs attention. Your previous copies have been retained; check account access before retrying.' : 'File move progress saved. kplr will continue pending work while this app is open.', failed ? 'warning' : '');
+  });
+  foregroundRunning = false;
+}
+setInterval(progressForegroundJobs, 5000);
+
 $('google-load').addEventListener('click', () => run('Loading Google authorization…', async () => {
   await loadGoogleIdentity(); googleReady = true;
   $('google-auth-state').textContent = 'Google sign-in loaded. Press Authorize to choose your account.';
@@ -664,7 +796,7 @@ $('upload-form').addEventListener('submit', (event) => {
 
 $('refresh').addEventListener('click', () => run('Refreshing remote catalog…', refresh));
 $('lock').addEventListener('click', () => {
-  if ((state.busy || !state.kitExported || state.draft) && !window.confirm('Lock and forget this session? Save your recovery kit first. An in-progress remote operation may still complete; refresh after reconnecting.')) return;
+  if ((state.busy || (!state.kitExported && !bootstrap) || state.draft) && !window.confirm('Lock and forget this session? Save your recovery kit first. An in-progress remote operation may still complete; refresh after reconnecting.')) return;
   // Reload destroys the entire WASM instance, open file buffers and DOM credentials.
   state.locking = true;
   location.reload();
@@ -756,7 +888,7 @@ function networkState() {
 window.addEventListener('online', networkState);
 window.addEventListener('offline', networkState);
 window.addEventListener('beforeunload', (event) => {
-  if (!state.locking && (state.busy || state.draft || (state.config && !state.kitExported))) { event.preventDefault(); event.returnValue = ''; }
+  if (!state.locking && (state.busy || state.draft || (state.config && !state.kitExported && !bootstrap))) { event.preventDefault(); event.returnValue = ''; }
 });
 window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); state.install = event; $('install').hidden = false; });
 $('install').addEventListener('click', async () => {
@@ -776,6 +908,22 @@ try {
   const runtime = await import('./pkg/kplr_wasm.js');
   await runtime.default();
   state.runtime = runtime;
+  if (!developerMode) {
+    const configuration = await fetch('./public-config.json', {cache:'no-store'}).then(response => response.json());
+    publicClientId = configuration.google_client_id || '';
+    $('normal-setup').hidden = Boolean(publicClientId);
+    if (publicClientId) {
+      const remembered = await rememberedGoogle().catch(() => null);
+      if (remembered?.clientId === publicClientId && remembered.connectedBefore && navigator.onLine) {
+        $('normal-consent').checked = true; $('normal-forget').hidden = false;
+        try {
+          await loadGoogleIdentity(); googleReady = true;
+          $('normal-google').textContent = 'Continue with Google';
+          await normalAuthorization(true);
+        } catch { $('normal-auth-state').textContent = 'Google is unavailable. Try connecting again when you are online.'; }
+      }
+    }
+  }
   updateSessionControls();
 } catch { $('build-error').hidden = false; }
 if ('serviceWorker' in navigator && window.isSecureContext) {

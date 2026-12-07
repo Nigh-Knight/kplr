@@ -52,7 +52,7 @@ test('real Core and loopback service: PWA, CLI, recovery, jobs, offline and mobi
   const errors = [];
   page.on('pageerror', error => { errors.push(error.message); console.log('Browser exception:', error.message); });
   page.on('dialog', dialog => dialog.accept());
-  await page.goto('/');
+  await page.goto('/?developer=1');
   await expect(page).toHaveTitle('kplr · Library');
   const manifest = await (await page.request.get('/manifest.webmanifest')).json();
   expect(manifest.name).toBe('kplr');
@@ -185,6 +185,7 @@ test('real Core and loopback service: PWA, CLI, recovery, jobs, offline and mobi
   await page.locator('#refresh').click();
   await idle(page);
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await page.goto('/');
   await page.reload();
   await expect(page.locator('#session-state')).toHaveText('Not connected');
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));

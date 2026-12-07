@@ -20,8 +20,8 @@
     <nav aria-label="Main navigation">
       <a href="#library" data-route="library"><span class="porthole"><img src="./icons/elementary/places/48/folder.png" width="32" height="32" alt=""></span><span>Library</span></a>
       <a href="#providers" data-route="providers"><span class="porthole"><img src="./icons/elementary/places/48/network-workgroup.png" width="32" height="32" alt=""></span><span>Connections</span></a>
-      <a href="#jobs" data-route="jobs"><span class="porthole"><img src="./icons/elementary/actions/48/system-run.png" width="32" height="32" alt=""></span><span>Jobs</span></a>
-      <a href="#settings" data-route="settings"><span class="porthole"><img src="./icons/elementary/actions/48/document-revert.png" width="32" height="32" alt=""></span><span>Recovery</span></a>
+      <a href="#jobs" data-route="jobs" data-developer hidden><span class="porthole"><img src="./icons/elementary/actions/48/system-run.png" width="32" height="32" alt=""></span><span>Jobs</span></a>
+      <a href="#activity" data-route="activity"><span class="porthole"><img src="./icons/elementary/actions/48/document-revert.png" width="32" height="32" alt=""></span><span>Activity</span></a>
     </nav>
     <div class="rail-note"><img src="./icons/elementary/devices/48/drive-harddisk.png" width="40" height="40" alt=""><p>Your files.<br>A clear way back.</p></div>
   </aside>
@@ -55,7 +55,7 @@
       </section>
 
       <section id="view-providers" class="view" aria-labelledby="providers-heading" hidden>
-        <div class="page-heading"><div><h1 id="providers-heading"><span class="sr-only">Connections</span><img class="section-title" src="./materials/connections-title.png" alt=""></h1><p class="subtitle">Where your library lives.</p></div><a href="#connect" class="button secondary">Reconnect</a></div>
+        <div class="page-heading"><div><h1 id="providers-heading"><span class="sr-only">Connections</span><img class="section-title" src="./materials/connections-title.png" alt=""></h1><p class="subtitle">Where your library lives.</p></div><a href="#connect" class="button secondary">Manage accounts</a></div>
         <p class="notice warning">Live provider verification is pending. A catalog read is not proof that every file can be recovered.</p>
         <div id="provider-list"></div>
       </section>
@@ -66,6 +66,12 @@
         <div id="job-list"></div>
       </section>
 
+      <section id="view-activity" class="view" aria-labelledby="activity-heading" hidden>
+        <div class="page-heading"><h1 id="activity-heading">Activity</h1></div>
+        <p class="evidence">Your transfers and anything that needs your attention. kplr handles the steps while this app is open.</p>
+        <div id="activity-list" role="log" aria-live="polite"></div>
+        <details class="settings-section"><summary>Diagnostics</summary><p>Technical details for troubleshooting. No file contents, names, keys or credentials.</p><button id="activity-diagnostics" type="button" class="secondary">Review diagnostics</button><pre id="activity-diagnostics-text" tabindex="0" aria-label="Diagnostic details" hidden></pre></details>
+      </section>
       <section id="view-settings" class="view" aria-labelledby="settings-heading" hidden>
         <div class="page-heading"><div><h1 id="settings-heading"><span class="sr-only">Your way back</span><img class="section-title" src="./materials/recovery-title.png" alt=""></h1><p class="subtitle">Recovery needs more than file fragments.</p></div></div>
         <div class="settings-section"><h2>Save a recovery kit</h2><p>Your key and connection credentials stay in memory for this session. Reloading or locking forgets them. Save the kit somewhere independent of this library.</p><p class="warning-text">The kit contains secrets in plaintext. Anyone with it may read or change your library. Store it in a trusted password manager or encrypted offline location.</p><button id="export-kit" class="primary" disabled>Download recovery kit</button><p id="kit-status" class="caption">No kit exported this session.</p><label id="kit-confirm-label" class="check" hidden><input id="kit-confirm" type="checkbox"><span>I confirmed the kit was saved and is readable in a trusted location independent of this library.</span></label></div>
@@ -76,8 +82,18 @@
 
       <section id="view-connect" class="view narrow" aria-labelledby="connect-heading" hidden>
         <div class="page-heading"><div><h1 id="connect-heading"><span class="sr-only">Connect your storage</span><img class="section-title" src="./materials/connect-title.png" alt=""></h1><p class="subtitle">Your key. Your providers. One library.</p></div></div>
+        <div id="normal-connect" class="settings-section">
+          <h2>Your storage, one library</h2>
+          <p>Connect Google Drive to find your kplr library on this device, or create one if this is your first time. No recovery file to import.</p>
+          <p class="caption">kplr keeps its library key privately in Google's hidden app storage. Files are encrypted before storage. One Drive account is one copy: keep originals until you have independent protection.</p>
+          <p id="normal-setup" class="notice warning" hidden>Google connection is not configured for this installation yet. The site owner needs to finish OAuth setup. <a href="./google-drive-setup.html">Setup instructions</a></p>
+          <label class="check"><input id="normal-consent" type="checkbox"><span>Connect my Google account and let kplr create its private library information and a small temporary storage-safety check if needed.</span></label>
+          <button id="normal-google" type="button" class="primary">Connect Google Drive</button>
+          <p id="normal-auth-state" role="status" class="caption"></p>
+          <button id="normal-forget" type="button" class="quiet" hidden>Forget this device</button>
+        </div>
         <p id="connection-replacement" class="notice warning" hidden>Connecting replaces this session only after the new connection succeeds. Export your current recovery kit first.</p>
-        <form id="connect-form" autocomplete="off">
+        <form id="connect-form" autocomplete="off" data-developer hidden>
           <label>Connection method<select id="connect-method"><option value="google">Google Drive</option><option value="kit" selected>Open a recovery kit</option><option value="dev">Local development store</option><option value="s3">S3-compatible storage</option></select></label>
           <div id="connect-kit" class="form-section"><label>Recovery kit file<input id="kit-file" type="file" accept=".json,application/json"></label><p class="caption">A kplr connection JSON file. Read into memory only; never uploaded as a file.</p><div id="kit-preview" class="kit-preview" aria-live="polite"></div></div>
           <label>What would you like to do?<select id="connect-intent"><option value="open">Open an existing library</option><option value="create" disabled>Create a new library</option><option value="restore">Restore a missing catalog from its recovery copy</option><option value="finish" disabled>Finish creating a prepared Drive library</option></select></label>

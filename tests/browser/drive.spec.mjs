@@ -5,8 +5,9 @@ const TOKEN='synthetic_browser_token';
 const CLIENT='synthetic-client-123.apps.googleusercontent.com';
 const bytes=Buffer.from('Synthetic Drive browser exact bytes.\n\0\xff');
 async function idle(page){await expect(page.locator('body')).not.toHaveAttribute('aria-busy','true');}
-async function fakeGoogle(context, {ignoreCas=false,cancel=false,expires=3600}={}) {
-  const objects=new Map();const calls=[];let seq=0;let rejectToken=false;let signinLoads=0;
+async function fakeGoogle(context, {ignoreCas=false,cancel=false,expires=3600,shared=null}={}) {
+  await context.route('**/public-config.json',route=>route.fulfill({contentType:'application/json',body:JSON.stringify({google_client_id:CLIENT})}));
+  const objects=shared || new Map();const calls=[];let seq=0;let rejectToken=false;let signinLoads=0;
   await context.route('https://accounts.google.com/gsi/client',async route=>{
     signinLoads++;
     const callback = cancel ? "options.error_callback({type:'popup_closed'})" : `options.callback({access_token:'${TOKEN}',expires_in:${expires},scope:'https://www.googleapis.com/auth/drive.file'})`;
@@ -20,7 +21,15 @@ async function fakeGoogle(context, {ignoreCas=false,cancel=false,expires=3600}={
     expect(req.headers().authorization).toBe(`Bearer ${TOKEN}`);
     calls.push({method,path:url.pathname});
     if(rejectToken)return send(401,{error:{errors:[{reason:'authError'}]}});
-    if(url.pathname.endsWith('/generateIds'))return send(200,{ids:[`browser_native_${++seq}`]});
+    if(url.pathname.endsWith('/generateIds')) {
+      let id; do {id=`browser_native_${++seq}`;} while(objects.has(id));
+      return send(200,{ids:[id]});
+    }
+    if(method==='GET' && url.pathname==='/drive/v2/files') {
+      const appdata=url.searchParams.get('spaces')==='appDataFolder';
+      const items=[...objects.values()].filter(o=>appdata ? o.spaces?.includes('appDataFolder') && o.title==='kplr-bootstrap-v1.json' : o.mimeType==='application/vnd.google-apps.folder').map(o=>({id:o.id}));
+      return send(200,{items});
+    }
     if(method==='POST') {
       let metadata,data=Buffer.alloc(0);
       if(url.pathname.startsWith('/upload/')) {
@@ -32,7 +41,7 @@ async function fakeGoogle(context, {ignoreCas=false,cancel=false,expires=3600}={
         data=body.subarray(payload,body.length-Buffer.byteLength(`\r\n--${boundary}--\r\n`));
       } else metadata=JSON.parse(req.postData());
       if(objects.has(metadata.id))return send(409,{});
-      objects.set(metadata.id,{...metadata,parents:metadata.parents||[{id:'root'}],labels:{trashed:false},etag:'"1"',data});
+      objects.set(metadata.id,{...metadata,parents:metadata.parents||[{id:'root'}],spaces:metadata.parents?.[0]?.id==='appDataFolder'?['appDataFolder']:['drive'],labels:{trashed:false},etag:'"1"',data});
       return send(200,{id:metadata.id,etag:'"1"'});
     }
     const id=url.pathname.split('/').pop(),object=objects.get(id);
@@ -58,7 +67,7 @@ async function authorize(page){
   await expect(page.locator('#google-auth-state')).toContainText('Authorized until');
 }
 async function prepare(page,fixture){
-  await page.goto('/#connect');
+  await page.goto('/?developer=1#connect');
   expect(fixture.signinLoads).toBe(0);
   await page.locator('#connect-method').selectOption('google');
   await page.locator('#google-client-id').fill(CLIENT);
@@ -79,7 +88,7 @@ test('Drive PWA create, exact recovery, token-free kit, reload and reauthorize u
   const fixture=await fakeGoogle(context);const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   const kit=await prepare(page,fixture);
   // A fresh page can finish a reserved plan without generating a replacement key/ID.
-  await page.reload();await page.goto('/#connect');
+  await page.reload();await page.goto('/?developer=1#connect');
   await page.locator('#kit-file').setInputFiles({name:'prepared.json',mimeType:'application/json',buffer:kit});
   await page.locator('#connect-intent').selectOption('finish');
   await authorize(page);
@@ -104,7 +113,7 @@ test('Drive PWA create, exact recovery, token-free kit, reload and reauthorize u
   const exported=page.waitForEvent('download');await page.locator('#export-kit').click();
   const saved=await readFile(await (await exported).path());expect(saved.toString()).not.toContain(TOKEN);expect(JSON.parse(saved)).toEqual(JSON.parse(kit));
   await page.locator('#kit-confirm').check();
-  await page.reload();await page.goto('/#connect');
+  await page.reload();await page.goto('/?developer=1#connect');
   await page.locator('#kit-file').setInputFiles({name:'drive-kit.json',mimeType:'application/json',buffer:kit});
   await authorize(page);
   await page.locator('#connection-consent').check();await page.locator('#google-write-consent').check();
@@ -117,7 +126,7 @@ test('Drive PWA create, exact recovery, token-free kit, reload and reauthorize u
   await expect(page.locator('#upload-open')).toBeDisabled();
   expect(fixture.objects.size).toBe(before);
   fixture.renew();
-  await page.goto('/#connect');
+  await page.goto('/?developer=1#connect');
   await page.locator('#kit-file').setInputFiles({name:'drive-kit.json',mimeType:'application/json',buffer:kit});
   await authorize(page);
   await page.locator('#connection-consent').check();await page.locator('#google-write-consent').check();
@@ -135,7 +144,7 @@ test('Drive PWA create, exact recovery, token-free kit, reload and reauthorize u
 
 test('authorization cancellation never reserves IDs or creates objects',async({page,context})=>{
   const fixture=await fakeGoogle(context,{cancel:true});
-  await page.goto('/#connect');await page.locator('#connect-method').selectOption('google');
+  await page.goto('/?developer=1#connect');await page.locator('#connect-method').selectOption('google');
   await page.locator('#google-client-id').fill(CLIENT);
   await page.locator('#google-load').click();await idle(page);
   await page.locator('#google-authorize').click();await idle(page);
@@ -147,12 +156,61 @@ test('authorization cancellation never reserves IDs or creates objects',async({p
 test('expired authorization blocks connection before API requests',async({page,context})=>{
   const fixture=await fakeGoogle(context,{expires:61});
   await page.clock.install();
-  await page.goto('/#connect');await page.locator('#connect-method').selectOption('google');
+  await page.goto('/?developer=1#connect');await page.locator('#connect-method').selectOption('google');
   await page.locator('#google-client-id').fill(CLIENT);await authorize(page);
   await page.clock.fastForward(32_000);
   await expect(page.locator('#google-auth-state')).toContainText('expired');
   await expect(page.locator('#connect-submit')).toBeDisabled();
   expect(fixture.calls).toHaveLength(0);
+});
+
+test('normal Google flow discovers private key across fresh devices without recovery UI',async({page,context,browser},info)=>{
+  const fixture=await fakeGoogle(context);page.on('dialog',d=>d.accept());
+  await page.goto('/#connect');
+  await expect(page.locator('#normal-connect')).toBeVisible();
+  await expect(page.locator('#connect-form')).toBeHidden();
+  await expect(page.getByRole('link',{name:'Jobs',exact:true})).toBeHidden();
+  await expect(page.getByRole('link',{name:'Recovery',exact:true})).toHaveCount(0);
+  await page.locator('#normal-consent').check();
+  await page.locator('#normal-google').click();await idle(page);
+  await page.locator('#normal-google').click();await idle(page);
+  await expect(page.locator('#file-list')).toContainText('A clean start');
+  const bootstrap=[...fixture.objects.values()].find(o=>o.title==='kplr-bootstrap-v1.json');
+  expect(bootstrap.spaces).toEqual(['appDataFolder']);
+  const key=JSON.parse(bootstrap.data.toString()).key;
+  expect(JSON.parse(bootstrap.data.toString()).initialized).toBe(true);
+  await page.locator('#upload-open').click();
+  await page.locator('#upload-files').setInputFiles({name:'cross-device.bin',mimeType:'application/octet-stream',buffer:bytes});
+  await page.locator('#upload-submit').click();await idle(page);
+  await expect(page.locator('#upload-dialog')).toBeHidden();
+  await page.reload();await idle(page);
+  await expect(page.locator('#file-list')).toContainText('cross-device.bin');
+  const prefs=await page.evaluate(async()=>{
+    const {rememberedGoogle}=await import('./device-state.js');return rememberedGoogle();
+  });
+  expect(prefs).toEqual({clientId:CLIENT,connectedBefore:true});
+  expect(JSON.stringify(prefs)).not.toContain(key);expect(JSON.stringify(prefs)).not.toContain(TOKEN);
+  const second=await browser.newContext();
+  try {
+    await fakeGoogle(second,{shared:fixture.objects});
+    const other=await second.newPage();await other.goto('/#connect');
+    await other.locator('#normal-consent').check();await other.locator('#normal-google').click();await idle(other);
+    await other.locator('#normal-google').click();await idle(other);
+    await expect(other.locator('#file-list')).toContainText('cross-device.bin');
+    await other.getByRole('button',{name:/cross-device.bin/}).click();
+    const download=other.waitForEvent('download');await other.getByRole('button',{name:'Recover & download'}).click();
+    expect(await readFile(await(await download).path())).toEqual(bytes);await idle(other);
+    await other.keyboard.press('Escape');
+    await other.getByRole('link',{name:'Activity',exact:true}).click();
+    const a11y=await new AxeBuilder({page:other}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();expect(a11y.violations.map(v=>v.id)).toEqual([]);
+    await other.setViewportSize({width:390,height:844});await other.screenshot({path:info.outputPath('normal-activity.png'),fullPage:true});
+    // Deleting the initialized catalog must not silently create an empty one.
+    const id=JSON.parse(bootstrap.data.toString()).drive.catalog_id;
+    fixture.objects.delete(id);
+    await other.reload();await idle(other);
+    await expect(other.locator('#notice')).toContainText('no replacement key or empty catalog');
+    expect(fixture.objects.has(id)).toBe(false);
+  } finally {await second.close();}
 });
 
 test('Drive safety failure cannot initialize catalog or upload',async({page,context})=>{
