@@ -12,6 +12,8 @@ pub struct DriveBootstrap {
     pub id: String,
     pub key: String,
     pub drive: DriveConfig,
+    #[serde(default)]
+    pub initialized: bool,
 }
 impl DriveBootstrap {
     fn validate(&self) -> Result<()> {
@@ -79,6 +81,7 @@ impl DriveStore {
             id: self.reserve_id_in("appDataFolder").await?,
             key: kplr_core::hex_key(&kplr_core::generate_key()),
             drive: self.plan().await?,
+            initialized: false,
         };
         record.validate()?;
         // Query once more after ID allocation, before publishing a competing key.
@@ -105,6 +108,48 @@ impl DriveStore {
         }
         Ok(Some(confirmed))
     }
+    /// Mark only after an authenticated catalog was read. Compare-and-swap the
+    /// bootstrap too; never rewrite a competing key or erase recovery evidence.
+    pub async fn mark_library_initialized(&self, record: &DriveBootstrap) -> Result<()> {
+        self.require_qualified()?;
+        self.confirm_library(record).await?;
+        let before = self.bootstrap_metadata(&record.id).await?;
+        let mut current = self.read_bootstrap(&record.id).await?;
+        if current.key != record.key
+            || current.drive.folder_id != self.config.folder_id
+            || current.drive.catalog_id != self.config.catalog_id
+        {
+            return Err(Error::Conflict);
+        }
+        if current.initialized {
+            return Ok(());
+        }
+        current.initialized = true;
+        let bytes = serde_json::to_vec(&current).map_err(|_| Error::Integrity)?;
+        let response = self
+            .update_response(&record.id, bytes, &before.etag)
+            .await?;
+        write_identity(&response, &record.id)?;
+        let after = self.read_bootstrap(&record.id).await?;
+        if !after.initialized || after.key != record.key {
+            return Err(Error::Integrity);
+        }
+        Ok(())
+    }
+
+    /// Refuse known concurrent bootstrap forks rather than selecting a winner.
+    pub async fn confirm_library(&self, record: &DriveBootstrap) -> Result<()> {
+        let current = self.find_bootstrap().await?.ok_or(Error::NotFound)?;
+        if current.id != record.id
+            || current.key != record.key
+            || current.drive.folder_id != record.drive.folder_id
+            || current.drive.catalog_id != record.drive.catalog_id
+        {
+            return Err(Error::Conflict);
+        }
+        Ok(())
+    }
+
     async fn find_bootstrap(&self) -> Result<Option<DriveBootstrap>> {
         let mut next = String::new();
         let mut pages = BTreeSet::new();

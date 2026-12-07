@@ -1,6 +1,6 @@
 //! Browser boundary only: policy and storage behavior stay in the shared engine.
 use kplr_core::{Engine, Error, Policy, StoreHandle};
-use kplr_transport::{ConnectionConfig, DriveConfig, DriveStore};
+use kplr_transport::{ConnectionConfig, DriveBootstrap, DriveConfig, DriveStore};
 use serde::Serialize;
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
@@ -37,6 +37,15 @@ pub fn new_key() -> String {
 pub async fn plan_drive_library(access_token: String) -> Result<String, JsValue> {
     json(
         &DriveStore::plan_library(access_token)
+            .await
+            .map_err(js_error)?,
+    )
+}
+
+#[wasm_bindgen]
+pub async fn discover_drive_library(access_token: String, create: bool) -> Result<String, JsValue> {
+    json(
+        &DriveStore::discover_library(access_token, create)
             .await
             .map_err(js_error)?,
     )
@@ -103,6 +112,30 @@ impl Vault {
             .as_ref()
             .ok_or_else(|| js_error(Error::Invalid("not a Drive session".into())))?
             .qualify()
+            .await
+            .map_err(js_error)
+    }
+
+    pub async fn confirm_drive_library(&self, bootstrap_json: &str) -> Result<(), JsValue> {
+        let record: DriveBootstrap =
+            serde_json::from_str(bootstrap_json).map_err(|_| js_error(Error::Integrity))?;
+        self.drive
+            .as_ref()
+            .ok_or_else(|| js_error(Error::Invalid("not a Drive session".into())))?
+            .confirm_library(&record)
+            .await
+            .map_err(js_error)
+    }
+
+    pub async fn mark_drive_initialized(&self, bootstrap_json: &str) -> Result<(), JsValue> {
+        let record: DriveBootstrap =
+            serde_json::from_str(bootstrap_json).map_err(|_| js_error(Error::Integrity))?;
+        // Prove a readable catalog exists before marking this library initialized.
+        self.engine.snapshot().await.map_err(js_error)?;
+        self.drive
+            .as_ref()
+            .ok_or_else(|| js_error(Error::Invalid("not a Drive session".into())))?
+            .mark_library_initialized(&record)
             .await
             .map_err(js_error)
     }

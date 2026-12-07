@@ -621,6 +621,25 @@ async fn absent_bootstrap_with_existing_library_does_not_replace_key() {
         .all(|(m, _, _)| m == "GET"));
     assert_eq!(f.state.lock().unwrap().objects.len(), 1);
 }
+#[tokio::test]
+async fn initialized_bootstrap_is_cas_updated_without_changing_key() {
+    let f = fixture().await;
+    let record = f.store.discover(true).await.unwrap().unwrap();
+    let mut store = DriveStore::new(record.drive.clone(), TOKEN.into()).unwrap();
+    store.test_origin = f.store.test_origin.clone();
+    assert!(!record.initialized);
+    assert!(store.mark_library_initialized(&record).await.is_err());
+    store.create_folder().await.unwrap();
+    store.qualify().await.unwrap();
+    store.mark_library_initialized(&record).await.unwrap();
+    let reopened = f.store.discover(false).await.unwrap().unwrap();
+    assert!(reopened.initialized);
+    assert_eq!(reopened.key, record.key);
+    store.mark_library_initialized(&reopened).await.unwrap();
+    let mut wrong = reopened.clone();
+    wrong.key = kplr_core::hex_key(&kplr_core::generate_key());
+    assert!(store.confirm_library(&wrong).await.is_err());
+}
 #[test]
 fn connection_serialization_never_contains_tokens() {
     let text = serde_json::to_string(&config()).unwrap();
