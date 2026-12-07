@@ -156,7 +156,10 @@ function downloadBlob(content, name, type = 'application/octet-stream') {
 
 function route() {
   const name = routes.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'library';
-  for (const key of allRoutes) $(`view-${key}`).hidden = key !== name;
+  for (const key of allRoutes) {
+    const view = $(`view-${key}`);
+    if (view) view.hidden = key !== name;
+  }
   document.querySelectorAll('[data-route]').forEach((link) => {
     if (link.dataset.route === name) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
