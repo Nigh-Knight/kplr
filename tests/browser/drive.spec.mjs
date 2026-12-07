@@ -201,9 +201,12 @@ test('normal Google flow discovers private key across fresh devices without reco
     const download=other.waitForEvent('download');await other.getByRole('button',{name:'Recover & download'}).click();
     expect(await readFile(await(await download).path())).toEqual(bytes);await idle(other);
     await other.keyboard.press('Escape');
-    await other.getByRole('link',{name:'Activity',exact:true}).click();
+    await expect(other.getByRole('link',{name:'Activity',exact:true})).toHaveCount(0);
+    await other.getByRole('button',{name:/Notifications/}).click();
+    await expect(other.getByRole('dialog',{name:'Notifications'})).toBeVisible();
     const a11y=await new AxeBuilder({page:other}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();expect(a11y.violations.map(v=>v.id)).toEqual([]);
     await other.setViewportSize({width:390,height:844});await other.screenshot({path:info.outputPath('normal-activity.png'),fullPage:true});
+    await other.getByRole('button',{name:'Close notifications'}).click();
     // Missing catalog restores authenticated metadata, never an empty replacement.
     const identity=JSON.parse(bootstrap.data.toString()).drive;
     expect(fixture.objects.has(identity.recovery_id)).toBeTruthy();

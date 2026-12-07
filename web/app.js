@@ -8,17 +8,13 @@ import { rememberedGoogle, rememberGoogle, forgetGoogle } from './device-state.j
 const $ = (id) => document.getElementById(id);
 const state = { runtime: null, vault: null, config: null, catalog: null, busy: false, refreshed: null, stale: false, kitExported: false, kitDownloaded: false, draft: null, kit: null, diagnostics: null, install: null, locking: false };
 const developerMode = new URL(location.href).searchParams.get('developer') === '1';
-const allRoutes = ['library', 'providers', 'jobs', 'settings', 'connect', 'activity'];
-const routes = developerMode ? allRoutes : ['library', 'providers', 'connect', 'activity'];
+const allRoutes = ['library', 'providers', 'jobs', 'settings', 'connect'];
+const routes = developerMode ? allRoutes : ['library', 'providers', 'connect'];
 document.body.classList.toggle('developer-mode', developerMode);
 document.querySelectorAll('[data-developer]').forEach(element => { element.hidden = !developerMode; });
 $('normal-connect').hidden = developerMode;
-if (developerMode) {
-  const recoveryLink = document.querySelector('[data-route="activity"]');
-  recoveryLink.href = '#settings'; recoveryLink.dataset.route = 'settings';
-  recoveryLink.lastElementChild.textContent = 'Recovery';
-}
 const activity = [];
+let unreadNotifications = 0;
 let publicClientId = '';
 let bootstrap = null;
 let normalOpening = false;
@@ -61,10 +57,14 @@ function message(text, type = '') {
   $('notice').hidden = false;
   $('notice').dataset.route = location.hash;
   activity.unshift({ text, type, at: Date.now() });
+  if (!$('notifications-dialog').open) unreadNotifications++;
   activity.splice(40);
   renderActivity();
 }
 function renderActivity() {
+  $('notification-count').textContent = String(Math.min(unreadNotifications, 99));
+  $('notification-count').hidden = !unreadNotifications;
+  $('notifications-open').setAttribute('aria-label', unreadNotifications ? `Notifications, ${unreadNotifications} unread` : 'Notifications');
   $('activity-list').replaceChildren();
   for (const item of activity) {
     const entry = el('section', null, `notice ${item.type}`);
@@ -390,7 +390,8 @@ function showFile(id, reopen = true) {
       await state.vault.schedule_rotation(id, destination, dueMs, retireSource);
       await refresh();
       $('file-dialog').close();
-      location.hash = developerMode ? 'jobs' : 'activity';
+      if (developerMode) location.hash = 'jobs';
+      else $('file-dialog').close();
       message(developerMode ? 'Move scheduled. Run a pass when it is due; closed browsers do not execute jobs.' : 'Your file move is scheduled. Keep this app open; kplr handles the transfer steps automatically.');
     }, (text) => report(text, true));
   });
@@ -662,6 +663,9 @@ $('normal-forget').addEventListener('click', () => {
   run('Forgetting this device…', async () => {
     await forgetGoogle(); state.locking = true; location.reload();
   });
+});
+$('notifications-open').addEventListener('click', () => {
+  unreadNotifications = 0; renderActivity(); showDialog($('notifications-dialog'));
 });
 $('activity-diagnostics').addEventListener('click', () => run('Reading diagnostic details…', async () => {
   requireSession();

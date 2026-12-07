@@ -21,7 +21,7 @@
       <a href="#library" data-route="library"><span class="porthole"><img src="./icons/elementary/places/48/folder.png" width="32" height="32" alt=""></span><span>Library</span></a>
       <a href="#providers" data-route="providers"><span class="porthole"><img src="./icons/elementary/places/48/network-workgroup.png" width="32" height="32" alt=""></span><span>Connections</span></a>
       <a href="#jobs" data-route="jobs" data-developer hidden><span class="porthole"><img src="./icons/elementary/actions/48/system-run.png" width="32" height="32" alt=""></span><span>Jobs</span></a>
-      <a href="#activity" data-route="activity"><span class="porthole"><img src="./icons/elementary/actions/48/document-revert.png" width="32" height="32" alt=""></span><span>Activity</span></a>
+      <a href="#settings" data-route="settings" data-developer hidden><span class="porthole"><img src="./icons/elementary/actions/48/document-revert.png" width="32" height="32" alt=""></span><span>Recovery</span></a>
     </nav>
     <div class="rail-note"><img src="./icons/elementary/devices/48/drive-harddisk.png" width="40" height="40" alt=""><p>Your files.<br>A clear way back.</p></div>
   </aside>
@@ -29,7 +29,7 @@
     <header class="session-bar">
       <a class="mobile-brand nameplate" href="#library" aria-label="kplr library"><img class="wordmark" src="./materials/wordmark.png" alt="kplr"></a>
       <span id="session-state">Not connected</span>
-      <div class="toolbar"><button id="refresh" class="quiet" hidden><img src="./icons/elementary/actions/48/view-refresh.png" width="24" height="24" alt="">Refresh</button><button id="lock" class="quiet" hidden><img src="./icons/elementary/status/48/locked.png" width="24" height="24" alt="">Lock</button></div>
+      <div class="toolbar"><button id="notifications-open" type="button" class="quiet" aria-label="Notifications" aria-haspopup="dialog"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5zM10 20h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span id="notification-count" hidden>0</span></button><button id="refresh" class="quiet" hidden><img src="./icons/elementary/actions/48/view-refresh.png" width="24" height="24" alt="">Refresh</button><button id="lock" class="quiet" hidden><img src="./icons/elementary/status/48/locked.png" width="24" height="24" alt="">Lock</button></div>
     </header>
     <main id="main" tabindex="-1">
       <div id="offline" class="notice warning" role="status" hidden>You’re offline. The shell is available, but your library and file operations need a connection. Reconnect, then refresh.</div>
@@ -44,7 +44,7 @@
           <h2>Make room.<br>Keep what matters.</h2>
           <p>Bring your storage together in one library. Choose how each file is protected, and recover it without hunting through provider sites.</p>
           <a href="#connect" class="button primary">Connect storage<img src="./icons/elementary/actions/48/go-next.png" width="28" height="28" alt=""></a>
-          <p class="caption">Already have a library? Open it with your recovery kit.<br>Nothing connects or uploads until you choose.</p>
+          <p class="caption">Already connected? Use the same Google account on any device.<br>Nothing connects or uploads until you choose.</p>
           <div class="first-start-note"><img src="./icons/elementary/status/48/locked.png" width="32" height="32" alt=""><p>Your original stays yours. Uploading is never a signal to delete it.</p></div>
         </div>
         <div id="library-connected" hidden>
@@ -66,12 +66,12 @@
         <div id="job-list"></div>
       </section>
 
-      <section id="view-activity" class="view" aria-labelledby="activity-heading" hidden>
-        <div class="page-heading"><h1 id="activity-heading">Activity</h1></div>
+      <dialog id="notifications-dialog" aria-labelledby="activity-heading">
+        <div class="dialog-heading"><h2 id="activity-heading">Notifications</h2><button type="button" class="icon-button" data-close aria-label="Close notifications">Close</button></div>
         <p class="evidence">Your transfers and anything that needs your attention. kplr handles the steps while this app is open.</p>
         <div id="activity-list" role="log" aria-live="polite"></div>
         <details class="settings-section"><summary>Diagnostics</summary><p>Technical details for troubleshooting. No file contents, names, keys or credentials.</p><button id="activity-diagnostics" type="button" class="secondary">Review diagnostics</button><pre id="activity-diagnostics-text" tabindex="0" aria-label="Diagnostic details" hidden></pre></details>
-      </section>
+      </dialog>
       <section id="view-settings" class="view" aria-labelledby="settings-heading" hidden>
         <div class="page-heading"><div><h1 id="settings-heading"><span class="sr-only">Your way back</span><img class="section-title" src="./materials/recovery-title.png" alt=""></h1><p class="subtitle">Recovery needs more than file fragments.</p></div></div>
         <div class="settings-section"><h2>Save a recovery kit</h2><p>Your key and connection credentials stay in memory for this session. Reloading or locking forgets them. Save the kit somewhere independent of this library.</p><p class="warning-text">The kit contains secrets in plaintext. Anyone with it may read or change your library. Store it in a trusted password manager or encrypted offline location.</p><button id="export-kit" class="primary" disabled>Download recovery kit</button><p id="kit-status" class="caption">No kit exported this session.</p><label id="kit-confirm-label" class="check" hidden><input id="kit-confirm" type="checkbox"><span>I confirmed the kit was saved and is readable in a trusted location independent of this library.</span></label></div>
