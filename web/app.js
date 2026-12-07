@@ -23,6 +23,8 @@ let publicClientId = '';
 let bootstrap = null;
 let normalOpening = false;
 let foregroundRunning = false;
+let checkpointRevision = null;
+let checkpointRetryAt = 0;
 let dialogOpener = null;
 let providerNumber = 0;
 let googleAuth = null;
@@ -114,6 +116,7 @@ async function run(label, work, onError) {
     message(text, 'error');
     if (onError) onError(text);
   } finally {
+    if (!developerMode && !normalOpening && bootstrap && googleAuth?.expiresAt > Date.now()) await protectCatalog();
     state.busy = false;
     for (const [control, wasDisabled] of disabled) if (control.isConnected) control.disabled = wasDisabled;
     $('progress').hidden = true;
@@ -587,7 +590,15 @@ async function openGoogleLibrary(auth) {
     let catalog;
     try { catalog = JSON.parse(await candidate.snapshot()); }
     catch (error) {
-      if (error?.name !== 'NotFound' || record.initialized) throw error;
+      if (error?.name !== 'NotFound') throw error;
+      if (record.initialized) {
+        if (!record.drive.recovery_id) throw error;
+        await candidate.qualify_drive();
+        await candidate.confirm_drive_library(JSON.stringify(record));
+        await candidate.restore_checkpoint();
+        catalog = JSON.parse(await candidate.snapshot());
+        message('Your missing library index was restored from its saved copy. File checks are now marked unknown; verify important files before relying on them.', 'warning');
+      }
     }
     $('progress-label').textContent = 'Checking your storage connection…';
     await candidate.qualify_drive();
@@ -600,7 +611,8 @@ async function openGoogleLibrary(auth) {
     state.vault?.free(); state.vault = candidate;
     state.config = driveViewConfig(kit); state.catalog = catalog;
     state.stale = false; state.refreshed = Date.now();
-    bootstrap = record; state.kitExported = true; state.kitDownloaded = false;
+    bootstrap = record; checkpointRevision = null; checkpointRetryAt = 0;
+    state.kitExported = true; state.kitDownloaded = false;
     state.draft = null; googleAuth = auth;
     clearTimeout(googleExpiryTimer);
     googleExpiryTimer = setTimeout(() => {
@@ -615,6 +627,7 @@ async function openGoogleLibrary(auth) {
     $('normal-google').textContent = 'Switch Google account';
     $('normal-auth-state').textContent = 'Connected. Your library information is stored privately in Google Drive.';
     render(); location.hash = 'library';
+    await protectCatalog();
     message('Your library is ready. Files remain single-copy until independent storage is connected.');
   } catch (error) {
     const pending = candidate.drive_probe_pending();
@@ -655,11 +668,30 @@ $('activity-diagnostics').addEventListener('click', () => run('Reading diagnosti
   $('activity-diagnostics-text').textContent = JSON.stringify(JSON.parse(await state.vault.diagnostics()), null, 2);
   $('activity-diagnostics-text').hidden = false;
 }));
+async function protectCatalog() {
+  if (developerMode || !bootstrap?.drive.recovery_id || !state.vault || !googleAuth || googleAuth.expiresAt <= Date.now() || checkpointRevision === state.catalog?.revision || Date.now() < checkpointRetryAt) return;
+  try {
+    await state.vault.checkpoint_catalog();
+    state.catalog = JSON.parse(await state.vault.snapshot());
+    checkpointRevision = state.catalog.revision;
+    render();
+  } catch {
+    checkpointRetryAt = Date.now() + 60000;
+    message('Your changes are saved, but kplr could not refresh the library index recovery copy. It will retry while this app is open. Keep your originals.', 'warning');
+  }
+}
 async function progressForegroundJobs() {
   if (developerMode || state.busy || normalOpening || foregroundRunning || !state.vault || !navigator.onLine || document.hidden) return;
   if (state.config?.kind === 'google-drive' && (!googleAuth || googleAuth.expiresAt <= Date.now())) return;
   const due = state.catalog?.jobs.some(job => !['complete','failed'].includes(job.state) && job.not_before_ms <= Date.now() || job.state === 'failed' && job.next_retry_ms && job.next_retry_ms <= Date.now());
-  if (!due) return;
+  if (!due) {
+    if (!developerMode && bootstrap?.drive.recovery_id && checkpointRevision !== state.catalog?.revision && Date.now() >= checkpointRetryAt) {
+      foregroundRunning = true;
+      await run('Protecting your library index…', protectCatalog);
+      foregroundRunning = false;
+    }
+    return;
+  }
   foregroundRunning = true;
   await run('Moving your stored file safely. Keep this app open…', async () => {
     for (let pass = 0; pass < 8; pass++) {
@@ -667,6 +699,7 @@ async function progressForegroundJobs() {
       await refresh();
       if (!count) break;
     }
+    await protectCatalog();
     const failed = state.catalog.jobs.some(job => job.state === 'failed');
     message(failed ? 'A file move needs attention. Your previous copies have been retained; check account access before retrying.' : 'File move progress saved. kplr will continue pending work while this app is open.', failed ? 'warning' : '');
   });

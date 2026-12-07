@@ -204,12 +204,23 @@ test('normal Google flow discovers private key across fresh devices without reco
     await other.getByRole('link',{name:'Activity',exact:true}).click();
     const a11y=await new AxeBuilder({page:other}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();expect(a11y.violations.map(v=>v.id)).toEqual([]);
     await other.setViewportSize({width:390,height:844});await other.screenshot({path:info.outputPath('normal-activity.png'),fullPage:true});
-    // Deleting the initialized catalog must not silently create an empty one.
-    const id=JSON.parse(bootstrap.data.toString()).drive.catalog_id;
-    fixture.objects.delete(id);
+    // Missing catalog restores authenticated metadata, never an empty replacement.
+    const identity=JSON.parse(bootstrap.data.toString()).drive;
+    expect(fixture.objects.has(identity.recovery_id)).toBeTruthy();
+    fixture.objects.delete(identity.catalog_id);
+    await other.reload();await idle(other);
+    await expect(other.locator('#file-list')).toContainText('cross-device.bin');
+    await expect(other.locator('#file-list')).toContainText('Not yet verified');
+    // A present but corrupt catalog is preserved, not overwritten by an older copy.
+    fixture.objects.get(identity.catalog_id).data=Buffer.from('corrupt fixture');
     await other.reload();await idle(other);
     await expect(other.locator('#notice')).toContainText('no replacement key or empty catalog');
-    expect(fixture.objects.has(id)).toBe(false);
+    expect(fixture.objects.get(identity.catalog_id).data.toString()).toBe('corrupt fixture');
+    // Neither source present: refuse initialization despite the saved key.
+    fixture.objects.delete(identity.catalog_id);fixture.objects.delete(identity.recovery_id);
+    await other.reload();await idle(other);
+    await expect(other.locator('#notice')).toContainText('no replacement key or empty catalog');
+    expect(fixture.objects.has(identity.catalog_id)).toBe(false);
   } finally {await second.close();}
 });
 

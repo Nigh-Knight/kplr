@@ -10,7 +10,7 @@ const kit = validateDriveKit(raw);
 assert(!JSON.stringify(exportConnection(driveViewConfig(kit))).includes('DO_NOT_EXPORT'));
 assert.deepEqual(exportConnection(driveViewConfig(kit)),kit);
 assert.equal(driveViewConfig(kit).providers.length,1);
-for(const drive of [{folder_id:'../bad',catalog_id:'catalog_12345'}, {folder_id:'same_12345',catalog_id:'same_12345'}, {...raw.drive,recovery_id:'unsupported_12345'}]) assert.throws(()=>validateDriveKit({...raw,drive}));
+for(const drive of [{folder_id:'../bad',catalog_id:'catalog_12345'}, {folder_id:'same_12345',catalog_id:'same_12345'}, {...raw.drive,recovery_id:raw.drive.catalog_id}]) assert.throws(()=>validateDriveKit({...raw,drive}));
 assert.throws(()=>assertDriveAuthorization(null,client));
 assert.throws(()=>assertDriveAuthorization({clientId:client,expiresAt:Date.now()-1},client));
 assert.throws(()=>assertDriveAuthorization({clientId:'wrong',expiresAt:Date.now()+5000},client));

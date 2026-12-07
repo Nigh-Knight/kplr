@@ -6,12 +6,12 @@ export function validateDriveKit(input) {
     throw new UserError('This is not a valid kplr Google Drive recovery kit.');
   }
   const d = input.drive;
-  if (!d || !id(d.folder_id) || !id(d.catalog_id) || d.folder_id === d.catalog_id || d.recovery_id != null) {
-    throw new UserError('The Drive kit needs distinct library folder/catalog IDs. Independent recovery storage is not configured in this first connection.');
+  if (!d || !id(d.folder_id) || !id(d.catalog_id) || d.folder_id === d.catalog_id || (d.recovery_id != null && (!id(d.recovery_id) || [d.folder_id, d.catalog_id].includes(d.recovery_id)))) {
+    throw new UserError('The Drive library needs distinct valid folder, catalog and optional checkpoint IDs.');
   }
   // Whitelist only durable identity. Supplied access/refresh tokens are discarded.
   return { format: 1, kind: 'google-drive', key: input.key.toLowerCase(), client_id: input.client_id,
-    drive: { folder_id: d.folder_id, catalog_id: d.catalog_id, recovery_id: null } };
+    drive: { folder_id: d.folder_id, catalog_id: d.catalog_id, recovery_id: d.recovery_id || null } };
 }
 export function driveViewConfig(kit) {
   return { ...kit, primary: 'google-drive', recovery: null, providers: [{ id: 'google-drive', label: 'Google Drive', kind: 'drive', failure_domain: 'google-drive-account', endpoint: 'https://www.googleapis.com' }] };
