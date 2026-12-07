@@ -13,11 +13,15 @@ User-approved project: `kplr-nigh-knight`, display name **kplr**, no organizatio
 - Saved scopes: `openid`, `https://www.googleapis.com/auth/userinfo.email`, `https://www.googleapis.com/auth/userinfo.profile`, `https://www.googleapis.com/auth/drive.file`, `https://www.googleapis.com/auth/drive.appdata`. Console groups these under non-sensitive scopes. No broad Drive permission requested.
 - CLI used temporary Nix `google-cloud-sdk` and isolated ignored `.dev/gcloud` configuration; Console browser login was performed by the user. No profile installs, old provider credentials or personal library access.
 
-## Public-launch blocker — Google currently retains Testing
+## Public hosting and OAuth publishing
 
-The Audience page reports **Testing**, with **Publish app disabled** and a message requiring completed Branding configuration. The intended public release has NOT been achieved. No false homepage/privacy-policy URLs were entered and no test-user list was added against the user's public-audience preference.
+User explicitly approved creation/deployment of a Cloudflare Pages project using its supplied address. Created new Pages project `kplr`, production branch `rebuild`; unrelated existing project unchanged. Production URL **https://kplr.pages.dev**. Current deployment `https://d8e95426.kplr.pages.dev` serves audited static assets only. No domain purchase or paid add-on.
 
-Branding currently has no application homepage, public privacy-policy URL, terms URL, or authorized production domain. We need an actual approved hosting origin and accurate public privacy information. Public name/logo verification may also be required by Google; setting the app name alone is not verified branding. No domain purchase or Pages deployment has occurred. Once real URLs are available, finish Branding, inspect the exact remaining requirements, publish if permitted, and verify the consent screen.
+Branding saved with homepage `https://kplr.pages.dev`, privacy `https://kplr.pages.dev/privacy.html`, terms `https://kplr.pages.dev/terms.html`, authorized domain `kplr.pages.dev`. Web OAuth client additionally allows origin `https://kplr.pages.dev`; original local origin retained.
+
+Google Audience now reports **In production**, after the user-approved public-release confirmation. No test-user list required by this publishing mode. This is publishing status, not a claim of separate logo/brand verification or provider certification. No logo uploaded. Actual consent wording still needs user verification.
+
+Browser production checks confirm app/WASM/GIS load, policy pages200 and security headers. An observed GIS inline style CSP violation was fixed with the exact stylesheet hash (not unsafe-inline); a fresh browser context now reports no console errors. Synthetic browser suite6passed. If Google changes that CSS, inspect and update the narrow hash rather than weakening CSP.
 
 ## Live verification still pending
 

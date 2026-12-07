@@ -1,5 +1,7 @@
 # kplr — clean rebuild
 
+**Public PWA: https://kplr.pages.dev** · [Privacy](https://kplr.pages.dev/privacy.html) · [Deployment status](docs/DEPLOYMENT.md)
+
 kplr is a modular external-storage manager: one Rust Core, a native CLI/TUI, and a static mobile-first PWA. It lets users browse and manage a remote catalog, upload with explicit confidentiality/redundancy/placement policies, verify exact-byte recovery, and run durable provider-rotation jobs.
 
 This `rebuild` branch is a working first release for isolated development and selected provider integrations. It is **not** a migration of the existing personal library and it does not silently select the installed `~/.local/bin/kplr` or `~/.config/kplr` state.
@@ -63,7 +65,7 @@ For the explicitly isolated test backend, open **http://127.0.0.1:14173/?develop
 
 Normal Connections now offers Google authorization and automatic private app-data discovery. No mandatory recovery-kit import/export, development-store dropdown, Jobs tab or Recovery tab. Library / Connections / Activity are the normal destinations. Start the static PWA as above; no loopback object service is needed for Drive.
 
-The public **kplr web** OAuth client is configured in `web/public-config.json` for `http://127.0.0.1:14173`. Google presently retains **Testing** because public publishing is blocked on complete real Branding URLs. Ordinary users do not enter client IDs; site owners configure one once. See [docs/GOOGLE-SETUP.md](docs/GOOGLE-SETUP.md) for verified account setup and remaining approval.
+The public **kplr web** OAuth client is configured in `web/public-config.json` for `http://127.0.0.1:14173` and `https://kplr.pages.dev`. Google now reports **In production** after the approved Pages deployment and real Branding URLs were configured. Ordinary users do not enter client IDs; site owners configure one once. See [docs/GOOGLE-SETUP.md](docs/GOOGLE-SETUP.md) for verified account setup and remaining approval.
 
 After authorization, kplr discovers `kplr-bootstrap-v1.json` in Google's hidden `appDataFolder`, storing an **unencrypted but private** library key and native IDs as explicitly chosen. It creates this record on first use and verifies write safety before catalog writes. Non-secret connection preferences are remembered in IndexedDB; tokens are not persisted. Fresh devices discover the same library without a kit. Same-account encrypted catalog checkpoints refresh automatically after changes; a missing initialized catalog can be restored, while a corrupt present catalog is preserved. This is not independent account-loss recovery.
 
@@ -104,7 +106,7 @@ Wrangler is already available in the development environment. Build first, inspe
 bash scripts/deploy-pages.sh --approved-project YOUR_PROJECT_NAME
 ```
 
-The script refuses missing/invalid project approval, does not create a project or domain, and no deployment was performed during this rebuild. A Pages deployment still does not provide an always-on job executor. Browser-origin CORS and provider credentials must be qualified separately.
+The script refuses missing/invalid project approval and does not create a project or domain. The user subsequently approved creation of Pages project `kplr` and static deployment at https://kplr.pages.dev; see docs/DEPLOYMENT.md. A Pages deployment still does not provide an always-on job executor. Browser-origin CORS and provider credentials must be qualified separately.
 
 ## Interface assets
 
@@ -113,7 +115,7 @@ The PWA is named **kplr**. Its material interface uses the supplied Elementary G
 ## Important boundaries
 
 - Do not read, overwrite, migrate, clean, or delete `/home/kepler/Projects/kplr-archive`, `/home/kepler/.config/kplr`, `/home/kepler/.local/bin/kplr`, or its secrets without explicit approval.
-- No live account-backed upload, deletion, rotation, credential use, deployment, billing, or account-setting change was performed.
+- Approved Google Cloud/OAuth configuration and static Pages deployment were performed. No personal storage credentials reused, no live Drive file upload/deletion/rotation or appData mutation, and no billing attached. Actual Google authorization/readback remains a separate live qualification step.
 - Temporary sharing has a Core export boundary that preserves the canonical object; no recipient-facing viewer or verified sharing API is shipped.
 - Legacy recovery is bounded, Unix-only, read-only, and synthetic-fixture tested. Personal catalog recovery still requires an approved, stable export and a human-reviewed procedure.
 - Provider labels, failure domains, and successful uploads are not proof of independent durability or future recoverability.
