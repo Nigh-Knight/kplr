@@ -12,12 +12,42 @@ pub enum Redundancy {
     Single,
     Resilient,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Importance {
-    Ordinary,
-    Important,
-    Unique,
+/// User preference only; never authorizes deletion or changes confidentiality.
+/// Old named catalog values remain readable with explicit numeric mapping.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Importance(u8);
+impl Importance {
+    pub fn new(score: u8) -> Option<Self> {
+        (score <= 100).then_some(Self(score))
+    }
+    pub fn score(&self) -> u8 {
+        self.0
+    }
+}
+impl Serialize for Importance {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u8(self.0)
+    }
+}
+impl<'de> Deserialize<'de> for Importance {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Value {
+            Number(u8),
+            Legacy(String),
+        }
+        let score = match Value::deserialize(deserializer)? {
+            Value::Number(n) => n,
+            Value::Legacy(name) => match name.as_str() {
+                "ordinary" => 25,
+                "important" => 65,
+                "unique" => 100,
+                _ => return Err(serde::de::Error::custom("invalid importance")),
+            },
+        };
+        Self::new(score).ok_or_else(|| serde::de::Error::custom("importance must be 0 to 100"))
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Policy {
@@ -33,7 +63,7 @@ impl Default for Policy {
             confidentiality: Confidentiality::Encrypted,
             redundancy: Redundancy::Resilient,
             placement: vec![],
-            importance: Importance::Important,
+            importance: Importance(65),
             replaceable: false,
         }
     }

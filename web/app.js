@@ -313,7 +313,7 @@ function showFile(id, reopen = true) {
   detailRow(dl, 'Size', bytes(file.size));
   detailRow(dl, 'Added', date(file.created_at_ms));
   detailRow(dl, 'Protection', `${file.policy.confidentiality === 'encrypted' ? 'Encrypted' : 'Not encrypted'} · ${file.policy.redundancy === 'resilient' ? '2 data + 1 parity' : 'Single copy'}`);
-  detailRow(dl, 'Importance', `${file.policy.importance} · ${file.policy.replaceable ? 'replaceable' : 'not replaceable'}`);
+  detailRow(dl, 'Importance', `${file.policy.importance} / 100 · ${file.policy.replaceable ? 'replaceable' : 'not replaceable'}`);
   detailRow(dl, 'Placement', providerIds(file).map(providerName).join(', ') || 'No derived placement available');
   detailRow(dl, 'Last check', date(file.verified_at_ms));
   detailRow(dl, 'Evidence', healthLabel(file));
@@ -831,7 +831,7 @@ function connectDrive() {
 $('upload-form').addEventListener('submit', (event) => {
   event.preventDefault();
   const files = [...$('upload-files').files];
-  const policy = { confidentiality: $('confidentiality').value, redundancy: $('redundancy').value, importance: $('importance').value, replaceable: $('replaceable').checked, placement: [...$('placement-options').querySelectorAll('input:checked')].map((input) => input.value) };
+  const policy = { confidentiality: $('confidentiality').value, redundancy: $('redundancy').value, importance: Number($('importance').value), replaceable: $('replaceable').checked, placement: [...$('placement-options').querySelectorAll('input:checked')].map((input) => input.value) };
   let completed = 0;
   $('upload-error').hidden = true;
   run('Preparing selected files…', async () => {
@@ -871,6 +871,10 @@ $('lock').addEventListener('click', () => {
 });
 $('upload-open').addEventListener('click', openUpload);
 $('search').addEventListener('input', renderLibrary);
+$('importance').addEventListener('input', () => {
+  $('importance-value').value = `${$('importance').value} / 100`;
+  $('replaceable-suggestion').hidden = Number($('importance').value) > 40;
+});
 $('confidentiality').addEventListener('change', updatePolicy);
 $('redundancy').addEventListener('change', updatePolicy);
 $('kit-file').addEventListener('change', async () => {

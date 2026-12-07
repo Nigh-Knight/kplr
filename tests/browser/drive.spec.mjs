@@ -182,6 +182,10 @@ test('normal Google flow discovers private key across fresh devices without reco
   const key=JSON.parse(bootstrap.data.toString()).key;
   expect(JSON.parse(bootstrap.data.toString()).initialized).toBe(true);
   await page.locator('#upload-open').click();
+  await page.locator('#importance').fill('28');
+  await expect(page.locator('#importance-value')).toHaveText('28 / 100');
+  await expect(page.locator('#replaceable-suggestion')).toBeVisible();
+  await page.locator('#replaceable').check();
   await page.locator('#upload-files').setInputFiles({name:'cross-device.bin',mimeType:'application/octet-stream',buffer:bytes});
   await page.locator('#upload-submit').click();await idle(page);
   await expect(page.locator('#upload-dialog')).toBeHidden();
@@ -205,6 +209,7 @@ test('normal Google flow discovers private key across fresh devices without reco
     await other.locator('#normal-google').click();await idle(other);
     await expect(other.locator('#file-list')).toContainText('cross-device.bin');
     await other.getByRole('button',{name:/cross-device.bin/}).click();
+    await expect(other.locator('#file-details')).toContainText('28 / 100 · replaceable');
     const download=other.waitForEvent('download');await other.getByRole('button',{name:'Recover & download'}).click();
     expect(await readFile(await(await download).path())).toEqual(bytes);await idle(other);
     await other.keyboard.press('Escape');
