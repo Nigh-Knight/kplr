@@ -634,7 +634,7 @@ async function openGoogleLibrary(auth) {
     try { await rememberGoogle(publicClientId); }
     catch { message('This browser could not remember your connection. You can still use the library and sign in next time.', 'warning'); }
     $('normal-forget').hidden = false;
-    $('normal-google').textContent = 'Switch Google account';
+    $('normal-google').textContent = 'Open Google account';
     $('normal-auth-state').textContent = 'Connected. Your library information is stored privately in Google Drive.';
     render(); location.hash = 'library';
     await protectCatalog();
@@ -987,7 +987,7 @@ try {
         try {
           await loadGoogleIdentity(); googleReady = true;
           $('normal-google').textContent = 'Continue with Google';
-          await normalAuthorization(true);
+          $('normal-auth-state').textContent = 'This device remembers your library. Continue with Google when you want to open it; no popup is opened automatically.';
         } catch { $('normal-auth-state').textContent = 'Google is unavailable. Try connecting again when you are online.'; }
       }
     }

@@ -205,7 +205,7 @@ pre { background: #1a2b2f; color: #d4dec9; border: 1px solid #82967d; box-shadow
  .mobile-brand .wordmark { width: 78px; }
  .session-bar { padding: 9px 14px; min-height: 82px; gap: 3px 12px; display: grid; grid-template-columns: auto 1fr; }
  #session-state { margin-left: auto; font-size: .76rem; max-width: none; }
- .toolbar { gap: 6px; margin-left: auto; }
+ .toolbar { gap: 6px; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
  .toolbar button { font-size: .82rem; padding: 6px 9px; min-height: 44px; }
  .toolbar img { width: 21px; height: 21px; }
  main { padding: 17px 14px 28px; }

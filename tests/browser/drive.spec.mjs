@@ -185,7 +185,12 @@ test('normal Google flow discovers private key across fresh devices without reco
   await page.locator('#upload-files').setInputFiles({name:'cross-device.bin',mimeType:'application/octet-stream',buffer:bytes});
   await page.locator('#upload-submit').click();await idle(page);
   await expect(page.locator('#upload-dialog')).toBeHidden();
+  const apiBeforeReload=fixture.calls.length;
   await page.reload();await idle(page);
+  await expect(page.locator('#session-state')).toHaveText('Not connected');
+  expect(fixture.calls.length).toBe(apiBeforeReload);
+  await page.goto('/#connect');
+  await page.locator('#normal-google').click();await idle(page);
   await expect(page.locator('#file-list')).toContainText('cross-device.bin');
   const prefs=await page.evaluate(async()=>{
     const {rememberedGoogle}=await import('./device-state.js');return rememberedGoogle();
@@ -213,17 +218,20 @@ test('normal Google flow discovers private key across fresh devices without reco
     const identity=JSON.parse(bootstrap.data.toString()).drive;
     expect(fixture.objects.has(identity.recovery_id)).toBeTruthy();
     fixture.objects.delete(identity.catalog_id);
-    await other.reload();await idle(other);
+    await other.reload();await idle(other);await other.goto('/#connect');
+    await other.locator('#normal-google').click();await idle(other);
     await expect(other.locator('#file-list')).toContainText('cross-device.bin');
     await expect(other.locator('#file-list')).toContainText('Not yet verified');
     // A present but corrupt catalog is preserved, not overwritten by an older copy.
     fixture.objects.get(identity.catalog_id).data=Buffer.from('corrupt fixture');
-    await other.reload();await idle(other);
+    await other.reload();await idle(other);await other.goto('/#connect');
+    await other.locator('#normal-google').click();await idle(other);
     await expect(other.locator('#notice')).toContainText('no replacement key or empty catalog');
     expect(fixture.objects.get(identity.catalog_id).data.toString()).toBe('corrupt fixture');
     // Neither source present: refuse initialization despite the saved key.
     fixture.objects.delete(identity.catalog_id);fixture.objects.delete(identity.recovery_id);
-    await other.reload();await idle(other);
+    await other.reload();await idle(other);await other.goto('/#connect');
+    await other.locator('#normal-google').click();await idle(other);
     await expect(other.locator('#notice')).toContainText('no replacement key or empty catalog');
     expect(fixture.objects.has(identity.catalog_id)).toBe(false);
   } finally {await second.close();}
