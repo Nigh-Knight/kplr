@@ -12,6 +12,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 
+mod bootstrap;
+pub use bootstrap::DriveBootstrap;
+
 const API: &str = "https://www.googleapis.com";
 const FOLDER_MIME: &str = "application/vnd.google-apps.folder";
 const OBJECT_MIME: &str = "application/octet-stream";
@@ -269,11 +272,14 @@ impl DriveStore {
         })
     }
     async fn reserve_id(&self) -> Result<String> {
+        self.reserve_id_in("drive").await
+    }
+    async fn reserve_id_in(&self, space: &str) -> Result<String> {
         let response = self
             .request(
                 Method::GET,
                 "/drive/v2/files/generateIds",
-                &[("maxResults", "1"), ("space", "drive")],
+                &[("maxResults", "1"), ("space", space)],
                 None,
                 vec![],
                 None,
@@ -300,7 +306,15 @@ impl DriveStore {
         Ok(id)
     }
     async fn create_response(&self, id: &str, role: &str, bytes: &[u8]) -> Result<WireResponse> {
-        // Random MIME boundary must not collide with arbitrary binary ciphertext.
+        let metadata = json!({"id": id, "title": "kplr object", "mimeType": OBJECT_MIME,
+            "parents": [{"id": self.config.folder_id}], "properties": [
+                {"key":"kplr-format","value":"1","visibility":"PRIVATE"},
+                {"key":"kplr-vault","value":self.config.folder_id,"visibility":"PRIVATE"},
+                {"key":"kplr-role","value":role,"visibility":"PRIVATE"}]});
+        self.insert_multipart(metadata, bytes).await
+    }
+    async fn insert_multipart(&self, metadata: Value, bytes: &[u8]) -> Result<WireResponse> {
+        // Binary content must never terminate its own MIME part.
         let mut boundary = format!("kplr_{}", kplr_core::hex_key(&kplr_core::generate_key()));
         while bytes
             .windows(boundary.len())
@@ -308,11 +322,6 @@ impl DriveStore {
         {
             boundary = format!("kplr_{}", kplr_core::hex_key(&kplr_core::generate_key()));
         }
-        let metadata = json!({"id": id, "title": "kplr object", "mimeType": OBJECT_MIME,
-            "parents": [{"id": self.config.folder_id}], "properties": [
-                {"key":"kplr-format","value":"1","visibility":"PRIVATE"},
-                {"key":"kplr-vault","value":self.config.folder_id,"visibility":"PRIVATE"},
-                {"key":"kplr-role","value":role,"visibility":"PRIVATE"}]});
         let mut body = format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{metadata}\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n").into_bytes();
         body.extend_from_slice(bytes);
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());

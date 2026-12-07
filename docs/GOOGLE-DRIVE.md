@@ -2,6 +2,14 @@
 
 User selected Google Drive as the first real PWA source. This is an implementation/evidence record, **not a claim that Google Drive is connected or live-verified**.
 
+## Revised normal-user flow (active)
+
+User chose private Google `appDataFolder` bootstrap, with an **unencrypted** library key protected by Google/app authorization, not a public file. `drive.appdata` is required in addition to `drive.file`. Bootstrap name `kplr-bootstrap-v1.json`; discovery validates schema, native IDs, key, app markers, space and ETag/readback, exhausts pagination, and refuses conflicting duplicate records. Ambiguous creation reopens the same persisted key. A missing bootstrap while a marked library exists fails closed, never silently creates a replacement key. Local HTTP tests cover these cases; no live Drive storage was touched.
+
+Drive duplicate names are not atomic create-if-absent. Rechecking before/after bootstrap creation detects observed races, but cannot prove linearizable singleton creation under delayed visibility. Conflicts preserve all records and require resolution; seamless automatic conflict resolution is not claimed.
+
+Google Cloud project is now created/API enabled, no billing; see `docs/GOOGLE-SETUP.md` for OAuth Console blocker. Earlier kit flow below remains developer/legacy compatibility while normal onboarding is being replaced.
+
 ## Delivery increments
 
 1. [x] Core can reserve provider-native object IDs before upload and before durable rotation scheduling. Default local/S3 paths are unchanged. IDs survive retry/restart; unsafe returned keys are rejected. Workspace tests and strict clippy pass.

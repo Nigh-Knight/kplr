@@ -29,6 +29,10 @@ struct State {
     fail_delete: bool,
     tear_read: bool,
     missing_etag: bool,
+    paginate: bool,
+    fail_after_bootstrap_create: bool,
+    duplicate_after_bootstrap_create: bool,
+    existing_library: bool,
     error: Option<(u16, &'static str)>,
     requests: Vec<(String, String, String)>,
 }
@@ -102,6 +106,44 @@ fn handle(state: &mut State, request: &[u8]) -> Vec<u8> {
             json!({"ids":[format!("native_fixture_{:08}",state.sequence)]}),
         );
     }
+    if method == "GET" && url.path() == "/drive/v2/files" {
+        if url
+            .query_pairs()
+            .any(|(k, v)| k == "spaces" && v == "drive")
+        {
+            return json_response(
+                200,
+                if state.existing_library {
+                    json!({"items":[{"id":FOLDER}]})
+                } else {
+                    json!({"items":[]})
+                },
+            );
+        }
+        assert!(url
+            .query_pairs()
+            .any(|(k, v)| k == "spaces" && v == "appDataFolder"));
+        assert!(url
+            .query_pairs()
+            .any(|(k, v)| k == "q" && v.contains("kplr-bootstrap-v1.json")));
+        let ids: Vec<_> = state
+            .objects
+            .iter()
+            .filter(|(_, o)| {
+                o.metadata["spaces"] == json!(["appDataFolder"])
+                    && o.metadata["title"] == "kplr-bootstrap-v1.json"
+            })
+            .map(|(id, _)| json!({"id":id}))
+            .collect();
+        let second = url
+            .query_pairs()
+            .any(|(k, v)| k == "pageToken" && v == "second");
+        return if state.paginate && !second {
+            json_response(200, json!({"items":[],"nextPageToken":"second"}))
+        } else {
+            json_response(200, json!({"items":ids}))
+        };
+    }
     let body = &request[head_end + 4..];
     if method == "POST" && url.path() == "/drive/v2/files" {
         let mut metadata: Value = serde_json::from_slice(body).unwrap();
@@ -145,6 +187,24 @@ fn handle(state: &mut State, request: &[u8]) -> Vec<u8> {
             return error(409, "alreadyExists");
         }
         metadata["labels"] = json!({"trashed":false});
+        let bootstrap = metadata["parents"][0]["id"] == "appDataFolder";
+        metadata["spaces"] = if bootstrap {
+            json!(["appDataFolder"])
+        } else {
+            json!(["drive"])
+        };
+        if bootstrap && state.duplicate_after_bootstrap_create {
+            let mut other = metadata.clone();
+            other["id"] = json!("competing_bootstrap");
+            state.objects.insert(
+                "competing_bootstrap".into(),
+                Object {
+                    metadata: other,
+                    bytes: vec![],
+                    revision: 1,
+                },
+            );
+        }
         state.objects.insert(
             id.clone(),
             Object {
@@ -153,6 +213,10 @@ fn handle(state: &mut State, request: &[u8]) -> Vec<u8> {
                 revision: 1,
             },
         );
+        if bootstrap && state.fail_after_bootstrap_create {
+            state.fail_after_bootstrap_create = false;
+            return error(503, "backendError");
+        }
         return json_response(200, json!({"id":id,"etag":"\"1\""}));
     }
     let id = url.path().rsplit('/').next().unwrap();
@@ -491,6 +555,72 @@ async fn planned_library_reserves_before_mutating_and_reuses_folder_identity() {
     );
 }
 
+#[tokio::test]
+async fn appdata_discovery_cross_device_and_ambiguous_creation_preserve_key() {
+    let f = fixture().await;
+    assert!(f.store.discover(false).await.unwrap().is_none());
+    f.state.lock().unwrap().fail_after_bootstrap_create = true;
+    assert!(matches!(
+        f.store.discover(true).await,
+        Err(Error::Unavailable)
+    ));
+    let first = f.store.discover(false).await.unwrap().unwrap();
+    f.state.lock().unwrap().paginate = true;
+    let mut other = DriveStore::new(config(), TOKEN.into()).unwrap();
+    other.test_origin = f.store.test_origin.clone();
+    let second = other.discover(true).await.unwrap().unwrap();
+    assert_eq!(first.id, second.id);
+    assert_eq!(first.key, second.key);
+    assert_eq!(first.drive.catalog_id, second.drive.catalog_id);
+    assert_eq!(f.state.lock().unwrap().objects.len(), 2);
+    let object = f
+        .state
+        .lock()
+        .unwrap()
+        .objects
+        .get(&first.id)
+        .unwrap()
+        .clone();
+    assert_eq!(object.metadata["parents"][0]["id"], "appDataFolder");
+    assert!(String::from_utf8(object.bytes)
+        .unwrap()
+        .contains(&first.key));
+}
+#[tokio::test]
+async fn appdata_conflicts_and_malformed_keys_never_create_replacement_library() {
+    let f = fixture().await;
+    f.state.lock().unwrap().duplicate_after_bootstrap_create = true;
+    assert!(f.store.discover(true).await.is_err());
+    let before = f.state.lock().unwrap().objects.len();
+    assert!(f.store.discover(true).await.is_err());
+    assert_eq!(before, f.state.lock().unwrap().objects.len());
+    let g = fixture().await;
+    let record = g.store.discover(true).await.unwrap().unwrap();
+    g.state
+        .lock()
+        .unwrap()
+        .objects
+        .get_mut(&record.id)
+        .unwrap()
+        .bytes = b"{\"key\":\"bad\"}".to_vec();
+    assert!(g.store.discover(true).await.is_err());
+    assert_eq!(g.state.lock().unwrap().objects.len(), 2);
+}
+
+#[tokio::test]
+async fn absent_bootstrap_with_existing_library_does_not_replace_key() {
+    let f = fixture().await;
+    f.state.lock().unwrap().existing_library = true;
+    assert!(f.store.discover(true).await.is_err());
+    assert!(f
+        .state
+        .lock()
+        .unwrap()
+        .requests
+        .iter()
+        .all(|(m, _, _)| m == "GET"));
+    assert_eq!(f.state.lock().unwrap().objects.len(), 1);
+}
 #[test]
 fn connection_serialization_never_contains_tokens() {
     let text = serde_json::to_string(&config()).unwrap();

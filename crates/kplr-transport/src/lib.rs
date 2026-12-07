@@ -7,7 +7,7 @@ mod config;
 mod drive;
 mod signing;
 
-pub use drive::{DriveConfig, DriveStore};
+pub use drive::{DriveBootstrap, DriveConfig, DriveStore};
 
 use async_trait::async_trait;
 use kplr_core::{Error, ObjectStore, PutCondition, Result, StoredObject};
