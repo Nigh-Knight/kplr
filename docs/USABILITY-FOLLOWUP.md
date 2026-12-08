@@ -13,6 +13,12 @@ User prioritizes normal nontechnical use, prominent transfer feedback, fewer rec
 
 Latest checks:66 workspace tests (Core16,transport30,CLI20), strictclippy pass;9browser scenarios pass;3asset tests pass; release WASM build107allowlisted assets~2.64MB. Latest deployment012cb45d.kplr.pages.dev, stable https://kplr.pages.dev. All increments committed/pushed. No uploaded personal image opened or used in tests.
 
+## Follow-up corrections after user retest
+
+- `8e24816`: strict importance threshold: at50+ UI hides/clears replaceable; Core rejects new uploads with contradictory policy. Older catalog records remain readable.50+ means not replaceable;80+ adds recommendation for independent protection, never silently creates unavailable redundancy. Normal Refresh/End session removed; catalog auto-refreshes foreground/online/return when idle and no dialog.
+- `a8b7a26`: first-installed uncontrolled window could auto-activate worker without controllerchange and never reload. Added explicit activated-worker observation and safe-upgrade acknowledgement; conditional client claim only after all tabs safe.10browser scenarios pass, including this missing path. Real production pre-fix observer failed (confirming user report); fixed observer left open then actual second deployment auto-reloaded without a button click after update discovery. Release `2026-12-07.2`, source `59d5612`, deployment `da1a52da.kplr.pages.dev`. Browser/background can defer discovery; not proof of every phone configuration.
+-67Rust tests now pass (Core17,transport30,CLI20). Repeated Google sign-in remains an actual unfinished requirement; no durable refresh/session backend provisioned. Browser token memory loss on close is not fixed by client preference persistence.
+
 ## Not completed / do not misrepresent
 
 1. **Stay connected:** GIS browser token flow has no durable refresh token. Current device remembers public clientID only, not OAuth tokens/keys. Need approved server authorization-code/session/refresh-token custody design for automatic renewal; cannot fix by localStorage or suppressing prompts. Google revocation can still require interaction.
