@@ -32,6 +32,20 @@ test('new release waits for every tab and automatically preserves device state',
   } finally { await writeFile('dist/sw.js', source); }
 });
 
+test('first-installed open window also reloads automatically for a later release',async({page})=>{
+  const source=await readFile('dist/sw.js','utf8');
+  try {
+    await page.goto('/');
+    await page.evaluate(async()=>{await navigator.serviceWorker.ready;window.firstWindowMarker=true;});
+    // Deliberately no reload: the first installing worker may not control this window.
+    await writeFile('dist/sw.js',source.replace(/const CACHE = '[^']+';/,"const CACHE = 'kplr-shell-first-window-update';"));
+    await page.evaluate(async()=>{await(await navigator.serviceWorker.getRegistration()).update();});
+    await page.waitForFunction(()=>!window.firstWindowMarker,null,{timeout:25000});
+    await expect(page.getByRole('heading',{name:'Your library'})).toBeVisible();
+    expect(await page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration()).waiting))).toBe(false);
+  } finally {await writeFile('dist/sw.js',source);}
+});
+
 test('Pages index redirect remains usable on controlled online and offline reloads', async ({page,context}) => {
   await page.goto('/');
   const cached = await page.evaluate(async () => {

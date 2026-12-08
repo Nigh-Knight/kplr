@@ -9,6 +9,7 @@ const ROOT = new URL('./', self.location.href);
 const ALLOWED = new Set(ASSETS.map((path) => new URL(path, ROOT).href));
 const INDEX = new URL('./index.html', ROOT).href;
 
+let userSafeUpgrade = false;
 self.addEventListener('message', event => {
   if (event.data?.type !== 'KPLR_ACTIVATE_WHEN_IDLE') return;
   event.waitUntil((async () => {
@@ -21,7 +22,7 @@ self.addEventListener('message', event => {
     })));
     const activating = windows.length > 0 && safe.every(Boolean);
     event.ports[0]?.postMessage({activating});
-    if (activating) await self.skipWaiting();
+    if (activating) { userSafeUpgrade = true; await self.skipWaiting(); }
   })());
 });
 self.addEventListener('install', (event) => {
@@ -29,7 +30,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)));
 });
 self.addEventListener('activate', (event) => {
-  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => (key.startsWith('kplr-shell-') || key.startsWith('kepler-shell-')) && key !== CACHE).map((key) => caches.delete(key)))));
+  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => (key.startsWith('kplr-shell-') || key.startsWith('kepler-shell-')) && key !== CACHE).map((key) => caches.delete(key)))).then(() => userSafeUpgrade ? self.clients.claim() : undefined));
 });
 self.addEventListener('fetch', (event) => {
   const request = event.request;
