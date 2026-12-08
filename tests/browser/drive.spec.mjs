@@ -177,6 +177,8 @@ test('normal Google flow discovers private key across fresh devices without reco
   await page.locator('#normal-google').click();await idle(page);
   await page.locator('#normal-google').click();await idle(page);
   await expect(page.locator('#file-list')).toContainText('A clean start');
+  await expect(page.locator('#refresh')).toBeHidden();
+  await expect(page.locator('#lock')).toBeHidden();
   const bootstrap=[...fixture.objects.values()].find(o=>o.title==='kplr-bootstrap-v1.json');
   expect(bootstrap.spaces).toEqual(['appDataFolder']);
   const key=JSON.parse(bootstrap.data.toString()).key;
@@ -185,6 +187,12 @@ test('normal Google flow discovers private key across fresh devices without reco
   await page.locator('#importance').fill('28');
   await expect(page.locator('#importance-value')).toHaveText('28 / 100');
   await expect(page.locator('#replaceable-suggestion')).toBeVisible();
+  await page.locator('#replaceable').check();
+  await page.locator('#importance').fill('50');
+  await expect(page.locator('#replaceable-control')).toBeHidden();
+  await expect(page.locator('#replaceable')).not.toBeChecked();
+  await page.locator('#importance').fill('28');
+  await expect(page.locator('#replaceable-control')).toBeVisible();
   await page.locator('#replaceable').check();
   await page.locator('#upload-files').setInputFiles({name:'cross-device.bin',mimeType:'application/octet-stream',buffer:bytes});
   await page.locator('#upload-submit').click();await idle(page);

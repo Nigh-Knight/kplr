@@ -133,6 +133,11 @@ impl Engine {
     }
     pub async fn upload(&self, name: String, bytes: &[u8], policy: Policy) -> Result<String> {
         validate_name(&name)?;
+        if policy.importance.score() >= 50 && policy.replaceable {
+            return Err(Error::Invalid(
+                "importance 50 or higher cannot be marked replaceable".into(),
+            ));
+        }
         if bytes.len() > MAX_FILE_BYTES {
             return Err(Error::Invalid(
                 "first-release file limit is 32 MiB; original left untouched".into(),

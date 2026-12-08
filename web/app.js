@@ -187,8 +187,8 @@ function route() {
 
 function updateSessionControls() {
   const connected = Boolean(state.vault);
-  $('refresh').hidden = !connected;
-  $('lock').hidden = !connected && !state.draft && !googleAuth && !state.config;
+  $('refresh').hidden = !developerMode || !connected;
+  $('lock').hidden = !developerMode || (!connected && !state.draft && !googleAuth && !state.config);
   $('upload-open').hidden = !connected;
   $('welcome').hidden = connected;
   $('library-connected').hidden = !connected;
@@ -441,6 +441,7 @@ function openUpload() {
   $('redundancy').querySelector('[value="resilient"]').disabled = singleDrive;
   if (singleDrive) $('redundancy').value = 'single';
   $('upload-error').hidden = true;
+  updateImportance();
   updatePolicy();
   showDialog($('upload-dialog'));
 }
@@ -752,6 +753,18 @@ async function progressForegroundJobs() {
   foregroundRunning = false;
 }
 setInterval(progressForegroundJobs, 5000);
+let refreshingCatalog = false;
+async function refreshCatalogWhenIdle() {
+  if (developerMode || state.busy || refreshingCatalog || !state.vault || !navigator.onLine || document.hidden || document.querySelector('dialog[open]')) return;
+  if (state.config?.kind === 'google-drive' && (!googleAuth || googleAuth.expiresAt <= Date.now())) return;
+  refreshingCatalog = true;
+  try { await refresh(); }
+  catch { state.stale = true; updateSessionControls(); }
+  finally { refreshingCatalog = false; }
+}
+setInterval(refreshCatalogWhenIdle, 60000);
+document.addEventListener('visibilitychange', refreshCatalogWhenIdle);
+window.addEventListener('online', refreshCatalogWhenIdle);
 
 $('google-load').addEventListener('click', () => run('Loading Google authorization…', async () => {
   await loadGoogleIdentity(); googleReady = true;
@@ -884,10 +897,14 @@ $('lock').addEventListener('click', () => {
 });
 $('upload-open').addEventListener('click', openUpload);
 $('search').addEventListener('input', renderLibrary);
-$('importance').addEventListener('input', () => {
-  $('importance-value').value = `${$('importance').value} / 100`;
-  $('replaceable-suggestion').hidden = Number($('importance').value) > 40;
-});
+function updateImportance() {
+  const score = Number($('importance').value);
+  $('importance-value').value = `${score} / 100`;
+  $('replaceable-control').hidden = score >= 50;
+  if (score >= 50) $('replaceable').checked = false;
+  $('importance-effect').textContent = score >= 80 ? 'Highest priority: additional independent protection is recommended. The selected storage policy still determines actual protection.' : score >= 50 ? 'Protected preference: cannot be marked replaceable. Encryption and storage choices remain explicit.' : 'Lower priority: replaceability is optional. This never authorizes deleting your original.';
+}
+$('importance').addEventListener('input', updateImportance);
 $('confidentiality').addEventListener('change', updatePolicy);
 $('redundancy').addEventListener('change', updatePolicy);
 $('kit-file').addEventListener('change', async () => {

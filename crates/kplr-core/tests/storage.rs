@@ -319,6 +319,43 @@ fn diagnostic_reports_are_bounded_count_only_and_shared_between_clients() {
     });
 }
 #[test]
+fn new_uploads_enforce_replaceability_threshold_without_weakening_policy() {
+    block_on(async {
+        let (e, _, _) = fixture();
+        e.initialize().await.unwrap();
+        for score in [50, 80, 100] {
+            let result = e
+                .upload(
+                    "threshold".into(),
+                    b"x",
+                    Policy {
+                        importance: Importance::new(score).unwrap(),
+                        replaceable: true,
+                        ..Policy::default()
+                    },
+                )
+                .await;
+            assert!(matches!(result, Err(Error::Invalid(_))));
+        }
+        let id = e
+            .upload(
+                "replaceable".into(),
+                b"x",
+                Policy {
+                    importance: Importance::new(49).unwrap(),
+                    replaceable: true,
+                    ..Policy::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(e.download(&id).await.unwrap(), b"x");
+        let policy = &e.snapshot().await.unwrap().files[0].policy;
+        assert_eq!(policy.confidentiality, Confidentiality::Encrypted);
+        assert_eq!(policy.redundancy, Redundancy::Resilient);
+    });
+}
+#[test]
 fn conflict_does_not_lose_prior_catalog_or_delete_accepted_objects() {
     block_on(async {
         let (e, s, _) = fixture();
